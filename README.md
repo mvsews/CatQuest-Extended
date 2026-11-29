@@ -6,6 +6,8 @@
 
 [Public roadmap](ROADMAP.md)
 
+[Public place-lore catalogue](docs/PLACES-PUBLIC-CATALOG.ru.md)
+
 [Public website source](site/)
 
 CatQuest 3.3.5 is the current World of Warcraft addon build of CatQuest Extended,
