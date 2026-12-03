@@ -7,6 +7,9 @@ let storageChain = Promise.resolve();
 const update = (fn) => (storageChain = storageChain.then(fn, fn));
 let flushing = null;
 const valid = (m) => Number.isInteger(m?.quest) && m.quest > 0 && m.quest < 1e7 && (m.vote === 1 || m.vote === -1);
+const validImpression = (m) => Number.isInteger(m?.quest) && m.quest > 0 && m.quest < 1e7 &&
+  Number.isInteger(m?.flags) && m.flags >= 0 && m.flags < 32 &&
+  typeof m.note === "string" && m.note.length <= 240 && (m.flags > 0 || m.note.trim() !== "");
 
 async function post(path, body) {
   const controller = new AbortController();
@@ -87,6 +90,27 @@ export async function reportQuestVote(message) {
   return true;
 }
 
+export async function reportQuestImpression(message) {
+  if (!validImpression(message)) return false;
+  const actor = await captureAttribution(message.character);
+  const item = {
+    quest: message.quest, flags: message.flags, note: message.note,
+    client: CLIENT, locale: /^[a-z]{2}[A-Z]{2}$/.test(message.locale) ? message.locale : "",
+    revision: crypto.randomUUID(), at: Date.now(), ...actor,
+    event_id: /^[0-9a-f]{16}$/.test(message.event_id) ? message.event_id : crypto.randomUUID(),
+    submitted_at: Number.isFinite(message.submitted_at) ? message.submitted_at : Date.now() / 1000,
+  };
+  await update(async () => {
+    const { questImpressionOutbox = {} } = await chrome.storage.local.get("questImpressionOutbox");
+    questImpressionOutbox[`${CLIENT}|${item.quest}|${item.event_id}`] = item;
+    const recent = Object.entries(questImpressionOutbox)
+      .sort((a, b) => b[1].at - a[1].at).slice(0, 2000);
+    await chrome.storage.local.set({ questImpressionOutbox: Object.fromEntries(recent) });
+  });
+  flushQuestImpressions().catch(() => {});
+  return true;
+}
+
 async function flush() {
   const { questVoteOutbox = {} } = await chrome.storage.local.get("questVoteOutbox");
   if (!Object.keys(questVoteOutbox).length) return;
@@ -128,4 +152,49 @@ async function flush() {
 export function flushQuestVotes() {
   if (!flushing) flushing = flush().catch(() => {}).finally(() => { flushing = null; });
   return flushing;
+}
+
+let impressionFlushing = null;
+async function flushImpressions() {
+  const { questImpressionOutbox = {} } = await chrome.storage.local.get("questImpressionOutbox");
+  if (!Object.keys(questImpressionOutbox).length) return;
+  const who = await explicitMessageIdentity();
+  if (!who) return;
+  for (let sent = 0; sent < 10; sent++) {
+    const current = (await chrome.storage.local.get("questImpressionOutbox")).questImpressionOutbox || {};
+    const [key, item] = Object.entries(current)[0] || [];
+    if (!item) return;
+    if (!validImpression(item)) {
+      await update(async () => {
+        const { questImpressionOutbox = {} } = await chrome.storage.local.get("questImpressionOutbox");
+        if (questImpressionOutbox[key]?.revision === item.revision) delete questImpressionOutbox[key];
+        await chrome.storage.local.set({ questImpressionOutbox });
+      });
+      continue;
+    }
+    const actor = await deliveryAttribution(item);
+    if (!actor.share_character && item.character) await update(async () => {
+      const { questImpressionOutbox = {} } = await chrome.storage.local.get("questImpressionOutbox");
+      if (questImpressionOutbox[key]?.revision === item.revision)
+        questImpressionOutbox[key] = { ...item, share_character: false, character: null };
+      await chrome.storage.local.set({ questImpressionOutbox });
+    });
+    const answer = await post("/api/v1/quest-impressions", {
+      ...who, quest: item.quest, flags: item.flags, note: item.note,
+      client: CLIENT, locale: item.locale, ...actor,
+      event_id: item.event_id || item.revision,
+      submitted_at: item.submitted_at || item.at / 1000,
+    });
+    if (!answer.ok || !answer.body?.ok) return;
+    await update(async () => {
+      const { questImpressionOutbox = {} } = await chrome.storage.local.get("questImpressionOutbox");
+      if (questImpressionOutbox[key]?.revision === item.revision) delete questImpressionOutbox[key];
+      await chrome.storage.local.set({ questImpressionOutbox });
+    });
+  }
+}
+
+export function flushQuestImpressions() {
+  if (!impressionFlushing) impressionFlushing = flushImpressions().catch(() => {}).finally(() => { impressionFlushing = null; });
+  return impressionFlushing;
 }

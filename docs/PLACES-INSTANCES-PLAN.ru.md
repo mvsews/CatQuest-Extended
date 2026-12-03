@@ -37,8 +37,8 @@
 
 ## Формат данных
 
-Добавить отдельный источник `docs/places/instances.json` либо включить записи
-в общий генератор place-lore:
+Источник записей — `docs/places/instances.json`, подключённый к общему
+генератору place-lore:
 
 ```json
 {

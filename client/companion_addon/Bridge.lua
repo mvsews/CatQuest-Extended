@@ -85,7 +85,16 @@ local function EnsureFrame()
     frame.cells = {}
     for i = 1, COLS * ROWS do
         local texture = frame:CreateTexture(nil, "OVERLAY")
-        texture:SetColorTexture(0, 0, 0, 1)
+        -- SetColorTexture was added after the 3.3.5 API.  Lasthavens uses
+        -- the classic client API, where SetTexture(r, g, b, a) is the solid
+        -- colour overload.  Keep the modern path for compatible clients but
+        -- always fall back to the classic call so the first Send() cannot
+        -- fail before the pixel frame is shown.
+        if texture.SetColorTexture then
+            texture:SetColorTexture(0, 0, 0, 1)
+        else
+            texture:SetTexture(0, 0, 0, 1)
+        end
         frame.cells[i] = texture
     end
     bridge.frame = frame
@@ -115,10 +124,19 @@ local function Draw(frame, cells)
     for index, texture in ipairs(frame.cells) do
         local color = cells[index]
         if color then
-            texture:SetColorTexture(color[1] * 17 / 255, color[2] * 17 / 255,
-                color[3] * 17 / 255, 1)
+            local red, green, blue = color[1] * 17 / 255, color[2] * 17 / 255,
+                color[3] * 17 / 255
+            if texture.SetColorTexture then
+                texture:SetColorTexture(red, green, blue, 1)
+            else
+                texture:SetTexture(red, green, blue, 1)
+            end
         else
-            texture:SetColorTexture(0, 0, 0, 1)
+            if texture.SetColorTexture then
+                texture:SetColorTexture(0, 0, 0, 1)
+            else
+                texture:SetTexture(0, 0, 0, 1)
+            end
         end
     end
 end

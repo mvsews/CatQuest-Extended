@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Lasthavens Addon Manager</title>
+    <title>Lasthavens Web Addon Manager</title>
     <link rel="stylesheet" href="manager.css" />
   </head>
   <body>
@@ -68,6 +68,11 @@
         <p id="voice-capacity" class="diag-verdict"></p>
       </section>
       <div id="message" role="status" aria-live="polite"></div>
+      <section class="voice-settings addon-catalog">
+        <h2 data-i18n="catalogTitle"></h2>
+        <p data-i18n="catalogHint"></p>
+        <div id="server-addon-list"></div>
+      </section>
       <section class="summary">
         <strong id="count"></strong><span id="status"></span>
       </section>

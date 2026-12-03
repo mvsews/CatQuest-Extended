@@ -1,11 +1,11 @@
-import { checkUpdates } from "./updates.js";
+import { checkUpdates, installAddonFromServer } from "./updates.js";
 import {
   countProbe, getAddonSettings, getHeardPlaces, markHeardPlace, reportCharacter,
-  reportFeedback, reportOrder, reportPlaceRequest, resetHeardPlaces, saveAddonSettings,
-  sendTelemetry,
+  reportFeedback, reportOrder, reportPlaceRequest, reportPvp, reportPvpFile, reportQuestLifecycle, resetHeardPlaces, saveAddonSettings,
+  sendTelemetry, flushPvpReports, refreshPvpSnapshot,
 } from "./telemetry.js";
 import { errorOf, recordError, sendErrors } from "./reports.js";
-import { reportQuestVote, flushQuestVotes } from "./quest-ratings.js";
+import { reportQuestVote, flushQuestVotes, reportQuestImpression, flushQuestImpressions } from "./quest-ratings.js";
 import { receiveContactPart, flushContactMessages } from "./contact.js";
 
 // Errors of this service worker go to the error report too (reports.js).
@@ -43,8 +43,8 @@ function isPlayPage(raw) {
 
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 
-// CatQuest lives on the voice server: the first check installs it, later
-// checks update it (updates.js). The manager opens once after installation.
+// Server addons are offered in the manager catalog; installed addons are
+// checked and updated by the service worker.
 const runUpdates = (force) =>
   checkUpdates({ force })
     .catch((error) => console.warn("Update check failed", error))
@@ -54,17 +54,21 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   chrome.alarms.create("updates", { periodInMinutes: 60 });
   chrome.alarms.create("quest-votes", { periodInMinutes: 5 });
   await flushQuestVotes();
+  await flushQuestImpressions();
   await flushContactMessages();
   await runUpdates(true);
 });
 chrome.runtime.onStartup.addListener(() => runUpdates(false));
 chrome.runtime.onStartup.addListener(() => flushQuestVotes());
+chrome.runtime.onStartup.addListener(() => flushQuestImpressions());
 chrome.runtime.onStartup.addListener(() => flushContactMessages());
+chrome.runtime.onStartup.addListener(() => flushPvpReports());
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "updates") runUpdates(false);
   if (alarm.name === "error-report") sendErrors();
-  if (alarm.name === "quest-votes") flushQuestVotes();
+  if (alarm.name === "quest-votes") { flushQuestVotes(); flushQuestImpressions(); }
   if (alarm.name === "quest-votes") flushContactMessages();
+  if (alarm.name === "quest-votes") flushPvpReports();
 });
 
 function base64(bytes) {
@@ -116,7 +120,7 @@ async function fetchVoiceIndex(demand) {
     if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
     const {
       tracks, demand: wanted, placeholder_size: placeholderSize,
-      gossip_placeholder_size: gossipPlaceholderSize, books, durations,
+      gossip_placeholder_size: gossipPlaceholderSize, books, places, durations,
     } = await response.json();
     const clean = {};
     for (const [locale, list] of Object.entries(tracks || {})) {
@@ -145,11 +149,32 @@ async function fetchVoiceIndex(demand) {
       ok: true,
       tracks: clean,
       durations: seconds,
-      books: (Array.isArray(books?.ruRU) ? books.ruRU : []).filter(
-        (t) =>
-          Array.isArray(t) && /^[0-9a-f]{8}$/.test(t[0]) && ["", "m", "f"].includes(t[1]) &&
-          Number.isInteger(t[2]) && t[2] > 0 && t[2] <= 64 * 1024 * 1024,
-      ),
+      books: (() => {
+        const source = Array.isArray(books) ? { ruRU: books } : books;
+        const cleanBooks = {};
+        for (const [locale, list] of Object.entries(source || {})) {
+          if (!VOICE_LOCALES.has(locale) || !Array.isArray(list)) continue;
+          cleanBooks[locale] = list.filter(
+            (t) => Array.isArray(t) && /^[0-9a-f]{8}$/.test(t[0]) && ["", "m", "f"].includes(t[1]) &&
+              Number.isInteger(t[2]) && t[2] > 0 && t[2] <= 64 * 1024 * 1024,
+          );
+        }
+        return cleanBooks;
+      })(),
+      places: (() => {
+        const source = Array.isArray(places) ? { ruRU: places } : places;
+        const cleanPlaces = {};
+        for (const [locale, list] of Object.entries(source || {})) {
+          if (!VOICE_LOCALES.has(locale) || !Array.isArray(list)) continue;
+          cleanPlaces[locale] = list.filter(
+            (t) => Array.isArray(t) && t.length === 3 &&
+              typeof t[0] === "string" && t[0].length > 0 && t[0].length <= 80 &&
+              typeof t[1] === "string" && t[1].length > 0 && t[1].length <= 80 &&
+              typeof t[2] === "string" && /^[0-9a-f]{8}$/.test(t[2]),
+          );
+        }
+        return cleanPlaces;
+      })(),
       placeholderSize:
         Number.isInteger(placeholderSize) && placeholderSize > 0 && placeholderSize <= 16 * 1024 * 1024
           ? placeholderSize
@@ -219,9 +244,31 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
     reportQuestVote(m).then((ok) => sendResponse({ ok })).catch(() => sendResponse({ ok: false }));
     return true;
   }
-  if (m.kind === "character" && fromGame) {
-    reportCharacter(m);
+  if (m.kind === "quest-impression" && fromGame) {
+    reportQuestImpression(m);
     return;
+  }
+  if (m.kind === "quest-lifecycle" && fromGame) {
+    reportQuestLifecycle(m);
+    return;
+  }
+  if (m.kind === "character" && fromGame) {
+    reportCharacter(m, sender.tab?.id);
+    return;
+  }
+  if (m.kind === "pvp-report" && fromGame) {
+    reportPvp(m, sender.tab?.id)
+      .then((answer) => sendResponse(answer || { ok: false }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (m.kind === "pvp-file" && fromGame) {
+    reportPvpFile(m.snapshot, sender.tab?.id).catch(() => {});
+    return;
+  }
+  if (m.kind === "pvp-snapshot" && fromGame) {
+    refreshPvpSnapshot().then(profile=>sendResponse({profile})).catch(()=>sendResponse({profile:null}));
+    return true;
   }
   if (m.kind === "place-request" && fromGame) {
     reportPlaceRequest(m);
@@ -321,6 +368,17 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
     checkUpdates({ force: Boolean(m.force) })
       .then(sendResponse)
       .catch((error) => sendResponse({ error: String(error) }));
+    return true;
+  }
+  if (m.kind === "install-addon") {
+    const fromManager = sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`);
+    if (!fromManager) {
+      sendResponse(null);
+      return;
+    }
+    installAddonFromServer(m.folder)
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }
   if (m.kind === "voice-index") {

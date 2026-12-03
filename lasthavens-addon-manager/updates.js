@@ -1,7 +1,6 @@
 // Updates from the voice server (GET /api/v1/release).
-// - Addons (CatQuest) live on the server: the first check installs them and
-//   enables them, later checks replace them with newer builds. An addon the
-//   player removed is not brought back.
+// - Addons live in the server catalog. New addons are offered in the manager
+//   and installed with one click; already installed addons can be updated.
 // - The extension cannot replace its own files (it is loaded unpacked), so a
 //   different channel version is announced: the manager offers the download
 //   and a restart once the player has unpacked it over the old folder.
@@ -48,6 +47,54 @@ async function fetchAddon(entry) {
   return item;
 }
 
+export async function installAddonFromServer(folder) {
+  const requested = String(folder || "");
+  if (!/^[A-Za-z0-9_-]+$/.test(requested)) throw Error("bad addon folder");
+  const channel = await readUpdateChannel();
+  const response = await fetch(
+    `${UPDATE_ORIGIN}/api/v1/release?channel=${encodeURIComponent(channel)}`,
+    { cache: "no-store" },
+  );
+  if (!response.ok) throw Error(`HTTP ${response.status}`);
+  const release = await response.json();
+  const entry = (Array.isArray(release.addons) ? release.addons : []).find(
+    (item) => String(item?.folder || "").toLowerCase() === requested.toLowerCase(),
+  );
+  if (!entry) throw Error("addon not found");
+
+  const item = await fetchAddon(entry);
+  let library = await readLibrary();
+  const installed = library.addons.find(
+    (a) => a.folder.toLowerCase() === requested.toLowerCase(),
+  );
+  const merged = mergeAddons(library, [item]);
+  library = {
+    ...merged,
+    addons: merged.addons.map((a) =>
+      a.folder.toLowerCase() === requested.toLowerCase() ? { ...a, enabled: true } : a,
+    ),
+  };
+  await writeLibrary(library);
+
+  const { serverAddons = {}, updateChannels = {} } = await chrome.storage.local.get([
+    "serverAddons",
+    "updateChannels",
+  ]);
+  serverAddons[entry.folder] = String(entry.version);
+  updateChannels[entry.folder] = channel;
+  const state = await readUpdateState();
+  await chrome.storage.local.set({
+    serverAddons,
+    updateChannels,
+    updateState: {
+      ...state,
+      channel,
+      catalog: Array.isArray(release.addons) ? release.addons : [],
+    },
+  });
+  return { ok: true, item, first: !installed };
+}
+
 async function setBadge(state) {
   try {
     await chrome.action.setBadgeText({ text: state.extension ? "1" : "" });
@@ -86,6 +133,7 @@ export async function checkUpdates({ force = false } = {}) {
     channel,
     extension: null,
     installed: [],
+    catalog: Array.isArray(state.catalog) ? state.catalog : [],
     error: "",
   };
   try {
@@ -95,13 +143,16 @@ export async function checkUpdates({ force = false } = {}) {
     );
     if (!response.ok) throw Error(`HTTP ${response.status}`);
     const release = await response.json();
+    next.catalog = Array.isArray(release.addons) ? release.addons : [];
 
     let library = await readLibrary();
     const fresh = [];
+    const releaseVersions = {};
     for (const entry of Array.isArray(release.addons) ? release.addons : []) {
       if (!/^[A-Za-z0-9_-]+$/.test(entry?.folder || "") || !entry.version) continue;
+      releaseVersions[entry.folder] = String(entry.version);
       const installed = library.addons.find((a) => a.folder.toLowerCase() === entry.folder.toLowerCase());
-      if (!installed && serverAddons[entry.folder]) continue; // removed by the player
+      if (!installed) continue; // new addons are installed from the catalog button
       const installedChannel = updateChannels[entry.folder] || "stable";
       const channelChanged = installed && installedChannel !== channel;
       if (installed && !channelChanged && compareVersions(entry.version, installed.version) <= 0) continue;
@@ -121,16 +172,21 @@ export async function checkUpdates({ force = false } = {}) {
         serverAddons[item.folder] = item.version;
         updateChannels[item.folder] = channel;
       }
-      await chrome.storage.local.set({ serverAddons, updateChannels });
       next.installed = fresh.map(({ item, first }) => ({
         folder: item.folder, title: item.title, version: item.version, first, at: Date.now(),
       }));
     }
 
+    // Keep the server's advertised version even when the installed addon is
+    // already current. The game bridge uses this for optional update notices
+    // from addons that are not managed by the browser library.
+    Object.assign(serverAddons, releaseVersions);
+    await chrome.storage.local.set({ serverAddons, updateChannels });
+
     const ext = release.extension;
-    // A channel switch may intentionally be a downgrade (beta -> stable), so
-    // equality is the only case where the installed extension is current.
-    if (ext?.version && compareVersions(ext.version, current) !== 0) {
+    // A stale beta/stable catalog may advertise an older extension. Never
+    // announce a downgrade as an available update.
+    if (ext?.version && compareVersions(ext.version, current) > 0) {
       next.extension = { version: ext.version, url: downloadUrl(ext), notes: String(release.notes || "") };
     }
   } catch (error) {

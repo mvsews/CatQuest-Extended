@@ -3,14 +3,124 @@ local ns = CatQuest335 or {}
 CatQuest335 = ns
 local L = ns.L
 
--- Books, notes, plaques and place lore read by a narrator (CatQuest Books,
--- ruRU). Audio comes from the voice server like quest tracks; the data here
--- (BookData.lua) finds the track and holds the subtitles.
+-- Books, notes, plaques and place lore read by a narrator. Audio comes from
+-- the voice server like quest tracks; the data here (BookData.lua) finds the
+-- track and holds the subtitles.
 --   * a book or note: by its title and page, or an untitled text by its start;
 --   * place lore: by the subzone name the lore text starts with, once per place.
 
 local data = CatQuest335Books or { books = {}, titles = {} }
-local REMOTE = "Interface\\AddOns\\CatQuest335_ServerVoices\\ruRU\\Sounds\\b\\"
+
+-- Place lore is progress of one character. Keep a local fallback keyed by
+-- realm+GUID as well as the browser/server memory; this prevents an account
+-- SavedVariables entry from suppressing lore for a different character when
+-- the browser extension is not installed or has not identified the player yet.
+local function PlaceHeardStore()
+    local who = ns.CharacterSnapshot and ns.CharacterSnapshot()
+    if who and who.realm and who.guid then
+        ns.db.placesHeardByCharacter = ns.db.placesHeardByCharacter or {}
+        local key = tostring(who.realm) .. "\t" .. string.upper(tostring(who.guid))
+        ns.db.placesHeardByCharacter[key] = ns.db.placesHeardByCharacter[key] or {}
+        return ns.db.placesHeardByCharacter[key]
+    end
+    ns.db.placesHeard = ns.db.placesHeard or {}
+    return ns.db.placesHeard
+end
+
+local function ClearPlaceHeard(store)
+    for hash in pairs(store or {}) do
+        store[hash] = nil
+    end
+end
+
+local function RemoteBookPath(hash)
+    return "Interface\\AddOns\\CatQuest335_ServerVoices\\" .. tostring(ns.VoiceLocale() or "ruRU")
+        .. "\\Sounds\\b\\" .. hash
+end
+
+-- English-client support.  The original CatQuest Books pack publishes a
+-- stable alias table from English page text to the same Russian recordings.
+-- Keep this lookup local to the book reader: Russian clients continue using
+-- the title/prefix indexes below, while English clients get the exact same
+-- narrator track instead of creating a false missing-book request.
+local function TextHash(text)
+    local h = 0
+    for i = 1, #text do
+        h = (h * 31 + string.byte(text, i)) % 4294967296
+    end
+    return string.format("%08x", h)
+end
+
+local EN_MIN = 12
+local enCache = {}
+
+local function EnLetters(text)
+    return (text:gsub("[A-Z]", function(ch)
+        return string.char(string.byte(ch) + 32)
+    end):gsub("[^0-9a-z]", ""))
+end
+
+local function EnglishAliasHit(value)
+    if type(value) == "string" then
+        return data.books[value] and value or nil
+    end
+    if type(value) == "table" then
+        for _, hash in ipairs(value) do
+            if data.books[hash] then
+                return hash
+            end
+        end
+    end
+end
+
+local NAME_MAGIC = "[%^%$%(%)%%%.%[%]%*%+%-%?]"
+local WORD_OPEN = "%f[0-9A-Za-z\128-\255]"
+local WORD_CLOSE = "%f[^0-9A-Za-z\128-\255]"
+
+local function DropEnglishName(text, name)
+    local escaped = name:gsub(NAME_MAGIC, "%%%0")
+    return (text:gsub(WORD_OPEN .. escaped .. WORD_CLOSE, " "))
+end
+
+local function FindBookEN(text)
+    if not ns.BookAliasEN or type(text) ~= "string" or text == "" then
+        return nil
+    end
+    -- Never let an English alias accidentally claim a Russian page.
+    if text:find("[\208-\211][\128-\191]") then
+        return nil
+    end
+    if enCache[text] ~= nil then
+        return enCache[text] or nil
+    end
+
+    local tries = {}
+    local name = UnitName and UnitName("player")
+    if type(name) == "string" and name ~= "" then
+        local withoutPunctuation = text:gsub("\194[\128-\191]", " ")
+            :gsub("\226[\128-\191][\128-\191]", " ")
+        local cleaned = DropEnglishName(DropEnglishName(withoutPunctuation, name), name:upper())
+        tries[#tries + 1] = cleaned
+        tries[#tries + 1] = DropEnglishName(cleaned, name:lower())
+    end
+    tries[#tries + 1] = text
+
+    local found = false
+    local seen = {}
+    for _, candidate in ipairs(tries) do
+        local letters = EnLetters(candidate)
+        if #letters >= EN_MIN and not seen[letters] then
+            seen[letters] = true
+            local hash = EnglishAliasHit(ns.BookAliasEN[TextHash(letters)])
+            if hash then
+                found = hash
+                break
+            end
+        end
+    end
+    enCache[text] = found
+    return found or nil
+end
 
 local function Variant(book)
     if book.g == 1 then
@@ -109,13 +219,18 @@ end
 
 function ns.FindBook(title, page, text)
     if title and title ~= "" then
-        local variants = TitleVariants(title)
+        local englishTitle = ns.BookTitleEN and ns.BookTitleEN[title]
+        local variants = TitleVariants(englishTitle or title)
         for i = 1, #variants do
             local hashes = data.titles[variants[i]]
             if hashes and hashes[page or 1] then
                 return hashes[page or 1]
             end
         end
+    end
+    local englishHash = FindBookEN(text)
+    if englishHash then
+        return englishHash
     end
     local hash = FindByText(text)
     if hash then
@@ -154,6 +269,13 @@ function ns.PlaceHere()
     local zone = GetRealZoneText and GetRealZoneText() or ""
     local sub = GetSubZoneText and GetSubZoneText() or ""
     local table_ = data.places and data.places[zone]
+    -- The addon ships a generated alias table, but the browser bridge also
+    -- supplies the current server catalog. Prefer the server entry when it
+    -- exists so newly published place lore works before an addon update.
+    local serverAliases = type(CatQuest335_BridgeReady) == "table"
+        and type(CatQuest335_BridgeReady.p) == "table" and CatQuest335_BridgeReady.p or nil
+    local localAliasTable = data.placeAliases and data.placeAliases[zone]
+    local serverAliasTable = serverAliases and serverAliases[zone]
     local areas = data.placeAreas and data.placeAreas[zone]
     local liveArea = tonumber(GetCurrentMapAreaID and GetCurrentMapAreaID()) or 0
     -- Instance map IDs are more stable than a localized display name.  The
@@ -162,13 +284,23 @@ function ns.PlaceHere()
         local _, _, _, _, _, _, _, mapID = GetInstanceInfo()
         local instance = data.placeInstances[tonumber(mapID) or 0]
         if instance then
+            local instanceSub = instance.s and instance.s[sub]
+            if instanceSub then
+                if type(instanceSub) == "table" then
+                    return instanceSub.h, instanceSub.n or sub, instance.z or instance.n,
+                        tonumber(instanceSub.a) or liveArea, instance.h
+                end
+                return instanceSub, sub, instance.z or instance.n, instance.a or liveArea, instance.h
+            end
             return instance.h, instance.n, instance.z, instance.a or liveArea
         end
     end
-    local zoneHash = (table_ and table_._zone) or ns.FindPlace(zone)
+    local zoneHash = (table_ and table_._zone) or (serverAliasTable and serverAliasTable._zone)
+        or (localAliasTable and localAliasTable._zone) or ns.FindPlace(zone)
     if sub ~= "" and sub ~= zone then
-        local hash = table_ and table_[sub]
-        if not hash and not table_ then
+        local hash = (table_ and table_[sub]) or (serverAliasTable and serverAliasTable[sub])
+            or (localAliasTable and localAliasTable[sub])
+        if not hash and not table_ and not serverAliasTable and not localAliasTable then
             hash = ns.FindPlace(sub)
         end
         if hash then
@@ -253,7 +385,7 @@ local function BuildBookItem(hash, kind, title)
         questID = 0,
         kind = kind,
         key = kind .. ":" .. hash,
-        file = REMOTE .. hash .. Variant(book) .. ".ogg",
+        file = RemoteBookPath(hash .. Variant(book) .. ".ogg"),
         cues = cues,
         duration = tonumber(book.d) or 0,
         title = title,
@@ -261,18 +393,6 @@ local function BuildBookItem(hash, kind, title)
         remote = true,
         cueIndex = 0,
     }
-end
-
-local warnedLocale = false
-local function VoiceIsRussian()
-    if ns.VoiceLocale() == "ruRU" then
-        return true
-    end
-    if not warnedLocale then
-        warnedLocale = true
-        ns.Print(L.BOOKS_RU_ONLY)
-    end
-    return false
 end
 
 -- Opening a book or turning a page cuts the previous page and any place lore:
@@ -315,6 +435,7 @@ local function DropPlaceItems()
     end
     if ns.ShowQueueStatus then ns.ShowQueueStatus(#ns.state.queue) end
 end
+ns.DropPlaceItems = DropPlaceItems
 
 -- bookPages (settings): when a page is read through, turn to the next one;
 -- ITEM_TEXT_READY then reads it like the button would.
@@ -348,7 +469,7 @@ local function StopBooks()
 end
 
 function ns.ReadOpenBook(manual)
-    if not ns.db.enabled or not (ns.db.books or manual) or not VoiceIsRussian() then
+    if not ns.db.enabled or not (ns.db.books or manual) then
         return false
     end
     local title = ItemTextGetItem and ItemTextGetItem()
@@ -367,7 +488,7 @@ function ns.ReadOpenBook(manual)
 end
 
 function ns.ResetPlaces()
-    ns.db.placesHeard = {}
+    ClearPlaceHeard(PlaceHeardStore())
     if ns.db.remoteEnabled and not CatQuest335_LocalMode then
         pcall(PlaySoundFile, "Interface\\AddOns\\CatQuest335_ServerVoices\\places\\reset.ogg", "Master")
     end
@@ -380,7 +501,9 @@ function ns.ReadPlace(force)
         local _, _, _, _, _, _, _, mapID = GetInstanceInfo()
         if ns.DungeonOwnsPlace(mapID) then return false end
     end
-    if not ns.db.enabled or not (ns.db.places or force) then
+    -- The Places checkbox is authoritative, including manual /cq place:
+    -- disabling lore must not leave a path that still requests or plays it.
+    if not ns.db.enabled or not ns.db.places then
         return false
     end
     -- Do this before reporting demand or marking a place as heard.  A ghost
@@ -393,22 +516,16 @@ function ns.ReadPlace(force)
         ns.state.placeAfterCombat = true
         return false
     end
-    if ns.VoiceLocale() ~= "ruRU" then
-        if force then
-            ns.Print(L.BOOKS_RU_ONLY)
-        end
-        return false
-    end
     local hash, name, zone, areaID, fallbackHash = ns.PlaceHere()
     local reported = ns.ReportPlace(zone, name, hash or "", areaID, force)
-    ns.db.placesHeard = ns.db.placesHeard or {}
-    -- Lasthavens: saved settings are lost on F5; the extension keeps the
-    -- places heard and lists them in Bridge.lua.
-    if not ns.state.bridgeHeardMerged then
-        ns.state.bridgeHeardMerged = true
-        if type(CatQuest335_BridgeHeard) == "table" then
-            for _, heard in ipairs(CatQuest335_BridgeHeard) do
-                ns.db.placesHeard[heard] = true
+    local heardPlaces = PlaceHeardStore()
+    -- Lasthavens: the extension keeps this list on the server per character.
+    -- Merge it on every read, not only once per session: the character marker
+    -- can arrive after the first zone event and then refresh the live bridge.
+    if type(CatQuest335_BridgeHeard) == "table" then
+        for _, heard in ipairs(CatQuest335_BridgeHeard) do
+            if type(heard) == "string" and string.match(heard, "^%x%x%x%x%x%x%x%x$") then
+                heardPlaces[heard] = true
             end
         end
     end
@@ -458,7 +575,7 @@ function ns.ReadPlace(force)
     end
     -- Heard once is enough: visiting another unvoiced subzone must not replay
     -- the same parent-zone story unless the player clicked the button.
-    if ns.db.placesHeard[hash] and not force then
+    if heardPlaces[hash] and not force then
         return false
     end
     local started = ns.PlayItem(item, force)
@@ -469,7 +586,7 @@ function ns.ReadPlace(force)
             zone = zone,
             at = GetTime and GetTime() or 0,
         }
-        ns.db.placesHeard[hash] = true
+        heardPlaces[hash] = true
     end
     if fallback and force then
         if started then

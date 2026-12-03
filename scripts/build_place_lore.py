@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/places/voiced.json"
 ZONES = ROOT / "docs/places/zones"
+INSTANCES = ROOT / "docs/places/instances.json"
 BOOK_DATA = ROOT / "CatQuest/BookData.lua"
 OUT = ROOT / "CatQuest/PlaceLore.lua"
 
@@ -27,6 +28,17 @@ def load_places() -> dict[str, dict]:
             import hashlib
             digest = hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
             result[digest] = {**place, "zone": data["zone"], "text": text}
+    if INSTANCES.is_file():
+        data = json.loads(INSTANCES.read_text(encoding="utf-8"))
+        for raw in data.get("instances", []):
+            if not isinstance(raw, dict):
+                continue
+            text = " ".join(str(raw.get("text") or "").split())
+            if not text or not raw.get("zone"):
+                continue
+            digest = hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
+            result[digest] = {**raw, "zone": data.get("zone") or raw["zone"],
+                              "subzone": raw.get("subzone") or "_zone", "text": text}
     return result
 
 
@@ -58,7 +70,18 @@ def main() -> int:
         out.append('books["%s"] = { d = %.1f, v = "narrator", c = { x = { %s } } }' %
                    (digest, float(meta.get("d") or 0), cues))
     zones = {}
+    instances = {}
     for zone, subzone, digest, _, place in selected:
+        if place.get("kind") in {"dungeon", "raid", "scenario", "battleground"} or subzone == "_zone" and place.get("map_id"):
+            map_id = int(place.get("map_id") or 0)
+            if map_id > 0:
+                entry = instances.setdefault(map_id, {"base": None, "subzones": []})
+                if subzone == "_zone":
+                    entry["base"] = (digest, place.get("zone") or zone, int(place.get("area_id") or 0))
+                else:
+                    entry["subzones"].append((subzone, place.get("subzone_en") or "", digest,
+                                               int(place.get("area_id") or 0), place.get("zone") or zone))
+            continue
         zones.setdefault(zone, []).append((subzone, digest, place.get("area_id")))
     for zone, entries in sorted(zones.items()):
         out.append(f"places[{lua_string(zone)}] = places[{lua_string(zone)}] or {{}}")
@@ -67,6 +90,24 @@ def main() -> int:
             out.append(f"places[{lua_string(zone)}][{lua_string(subzone)}] = \"{digest}\"")
             if isinstance(area_id, int) and area_id > 0:
                 out.append(f"placeAreas[{lua_string(zone)}][{lua_string(subzone)}] = {area_id}")
+    for map_id, instance in sorted(instances.items()):
+        base = instance["base"]
+        if not base:
+            # Keep a useful map-level fallback even if a future curated
+            # instance is added with subzone records before its overview.
+            first = instance["subzones"][0]
+            base = (first[2], first[4], 0)
+        digest, zone, area_id = base
+        area = f", a = {area_id}" if area_id > 0 else ""
+        sub_items = []
+        for subzone, subzone_en, sub_digest, sub_area_id, _subzone_zone in sorted(instance["subzones"]):
+            sub_area = f", a = {sub_area_id}" if sub_area_id > 0 else ""
+            value = f"{{ h = {lua_string(sub_digest)}, n = {lua_string(subzone)}, a = {sub_area_id} }}"
+            sub_items.append(f"[{lua_string(subzone)}] = {value}")
+            if subzone_en and subzone_en != subzone:
+                sub_items.append(f"[{lua_string(subzone_en)}] = {value}")
+        sub_table = f", s = {{ {', '.join(sub_items)} }}" if sub_items else ""
+        out.append(f"placeInstances[{map_id}] = {{ h = {lua_string(digest)}, n = {lua_string(zone)}, z = {lua_string(zone)}{area}{sub_table} }}")
     OUT.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
     print(f"{OUT}: {len(selected)} places in {len(zones)} zones")
     return 0

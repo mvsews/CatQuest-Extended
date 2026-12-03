@@ -237,7 +237,7 @@ const SETTING_NUMBERS = {
   remoteDuration: [3, 600], pendingTimeout: [10, 1800],
 };
 const SETTING_TEXT = {
-  volumeChannel: new Set(["Master", "SFX", "Music", "Ambience", "Dialog"]),
+  volumeChannel: new Set(["Auto", "Master", "SFX", "Music", "Ambience", "Dialog", "Browser"]),
   language: new Set(["auto", "ruRU", "enUS", "zhCN", "zhTW", "deDE", "frFR", "esES", "esMX", "ptBR", "koKR", "itIT"]),
   uiLanguage: new Set(["auto", "ruRU", "enUS"]),
   pack: new Set(["auto", "original"]),
@@ -275,6 +275,7 @@ async function postSignedJson(path, body) {
   try {
     const response = await fetch(`${UPDATE_ORIGIN}${path}`, {
       method: "POST",
+      ...(["/api/v1/pvp", "/api/v1/pvp-file"].includes(path) ? { signal: globalThis.AbortSignal?.timeout?.(15000) } : {}),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, id: who.id, token: who.token }),
     });
@@ -329,12 +330,12 @@ export function saveAddonSettings(value, { fromSnapshot = false } = {}) {
       // SavedVariables. Recover the account's window values before importing.
       const answer = await postSignedJson("/api/v1/settings", { mode: "get", scope: "account" });
       const remote = cleanAddonSettings(answer?.settings);
-      for (const key of ["scale", "duck", "headPosition", "volumeChannel", "questRatings"])
+      for (const key of ["scale", "duck", "headPosition", "volumeChannel", "questRatings", "places"])
         if (Object.prototype.hasOwnProperty.call(remote, key)) current[key] = remote[key];
     }
     const updates = { ...incoming };
     if (fromSnapshot)
-      for (const key of ["scale", "duck", "headPosition", "volumeChannel", "questRatings"])
+      for (const key of ["scale", "duck", "headPosition", "volumeChannel", "questRatings", "places"])
         if (Object.prototype.hasOwnProperty.call(current, key)) delete updates[key];
     const settings = cleanAddonSettings({ ...current, ...updates });
     await chrome.storage.local.set({ addonSettings: settings, addonSettingsDirty: true });
@@ -384,13 +385,23 @@ const cleanHeard = (value) => [...new Set(
 )].slice(-PLACE_HEARD_MAX);
 
 async function placeMemory() {
-  const { placesScope = "account" } = await chrome.storage.local.get("placesScope");
+  // Place lore is a character journey, not an install-wide preference. Keep
+  // the account scope available in the manager, but make a fresh install
+  // character-scoped so relogging a different character does not replay all
+  // zones already heard by another one.
+  const { placesScope = "character" } = await chrome.storage.local.get("placesScope");
   const { character = null } = await chrome.storage.session.get("character");
   if (placesScope === "character" && character?.realm && GUID_RE.test(String(character.guid || ""))) {
     return {
       scope: "character", realm: character.realm, guid: character.guid,
       key: `character:${character.realm}\u001f${character.guid}`,
     };
+  }
+  if (placesScope === "character") {
+    // Do not fall back to the account list while the addon is still sending
+    // the character marker. That fallback was the source of replayed login
+    // zones after a relog; the real character list is pushed a moment later.
+    return { scope: "character", realm: "", guid: "", key: "character:pending" };
   }
   return { scope: "account", key: "account" };
 }
@@ -430,15 +441,286 @@ export async function resetHeardPlaces() {
 }
 
 const GUID_RE = /^0x[0-9A-F]{16}$/;
-export function reportCharacter({ realm, name, guid } = {}) {
+function cleanPvpCharacter(value) {
+  if (!value || typeof value !== "object") return null;
+  const realm = String(value.realm || "").slice(0, 48);
+  const name = String(value.name || "").slice(0, 24);
+  const rawGuid = String(value.guid || "");
+  const guid = /^0x[0-9a-f]{16}$/i.test(rawGuid) ? "0x" + rawGuid.slice(2).toUpperCase() : "";
+  return realm && name && GUID_RE.test(guid) ? { realm, name, guid } : null;
+}
+export function reportCharacter({ realm, name, guid } = {}, tabId) {
   realm = String(realm || "").slice(0, 48);
   name = String(name || "").slice(0, 24);
   guid = String(guid || "");
   if (!realm || !name || !GUID_RE.test(guid)) return;
-  serial(async () => {
-    await chrome.storage.session.set({ character: { realm, name, guid } });
+  return serial(async () => {
+    const { charactersByTab = {} } = await chrome.storage.session.get("charactersByTab");
+    if (Number.isInteger(tabId)) charactersByTab[tabId] = { realm, name, guid };
+    await chrome.storage.session.set({ character: { realm, name, guid }, charactersByTab });
     await postSigned("/api/v1/character", { realm, name, guid });
+
+    // The initial page payload may have been built before the addon emitted
+    // its character marker. Re-read the now character-scoped server memory and
+    // push it into the live game tab; this avoids replaying the login zone.
+    const { placesScope = "character" } = await chrome.storage.local.get("placesScope");
+    if (placesScope === "character" && Number.isInteger(tabId)) {
+      const heard = await getHeardPlaces();
+      await chrome.tabs.sendMessage(tabId, { kind: "places-heard-update", heard }).catch(() => {});
+    }
   });
+}
+
+// Optional PvPMeter data. The addon remains useful without the server: this
+// path is only used when the CatQuest bridge and telemetry consent are on.
+const PVP_NUMBER_LIMITS = {
+  gear_score: [0, 10000], max_health: [0, 2000000000], lifetime_kills: [0, 2000000000],
+  weekly_honor: [0, 2000000000], session_honor: [0, 2000000000],
+  arena_wins: [0, 2000000], arena_losses: [0, 2000000],
+  level: [1, 255],
+};
+
+function cleanPvpStats(value) {
+  const input = value && typeof value === "object" ? value : {};
+  const out = {};
+  for (const [key, [low, high]] of Object.entries(PVP_NUMBER_LIMITS)) {
+    if (input[key] === undefined || input[key] === null) continue;
+    const number = Number(input[key]);
+    if (Number.isInteger(number) && number >= low && number <= high) out[key] = number;
+  }
+  return out;
+}
+
+function cleanPvpObservations(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 100).flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const gear_score = Number(row.gear_score ?? row.gs);
+    const max_health = Number(row.max_health ?? row.hp);
+    if (!Number.isInteger(gear_score) || gear_score <= 0 || gear_score > 10000 ||
+        !Number.isInteger(max_health) || max_health <= 0 || max_health > 2000000000) return [];
+    const confidence = Number(row.confidence ?? 1);
+    const cleanText = (input, limit) => typeof input === "string"
+      ? input.replace(/[\u0000-\u001f,;]/g, " ").replace(/\s+/g, " ").trim().slice(0, limit)
+      : "";
+    return [{
+      class: typeof row.class === "string" ? row.class.slice(0, 24) : "",
+      name: cleanText(row.name, 24), guild: cleanText(row.guild, 48),
+      gear_score, max_health,
+      ...(Number.isInteger(Number(row.level)) && Number(row.level) >= 1 && Number(row.level) <= 255 ? {level:Number(row.level)} : {}),
+      confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 1,
+    }];
+  });
+}
+
+function mergePvpObservations(current, pending) {
+  const rows = [];
+  const seen = new Set();
+  for (const row of [...(Array.isArray(current) ? current : []), ...(Array.isArray(pending) ? pending : [])]) {
+    // Current rows come first. Keep one latest named character observation
+    // instead of sending an older queued GS/level after the current one.
+    const key = row.name ? `name:${row.name.toLowerCase()}`
+      : `anonymous:${row.class || ""}|${row.gear_score}|${row.max_health}|${row.level || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(row);
+    if (rows.length >= 100) break;
+  }
+  return cleanPvpObservations(rows);
+}
+
+const PVP_WIRE_MAX = 180000;
+function cleanPvpWirePacket(value) {
+  const packet = typeof value === "string" ? value : "";
+  if (packet.length < 40 || packet.length > PVP_WIRE_MAX || !packet.startsWith("pvp2\t")) return "";
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(packet)) return "";
+  const id = packet.split("\t", 3)[1] || "";
+  return /^\d{1,10}:\d{1,12}$/.test(id) ? packet : "";
+}
+
+async function sendPvpWirePacket(packet) {
+  const answer = await postSignedJson("/api/v1/pvp-file", { mode: "file", packet });
+  if (answer?.ok && answer.profile) await chrome.storage.local.set({ pvpRemote: answer.profile });
+  return answer;
+}
+
+async function queryPvpWirePacket(packet) {
+  const answer = await postSignedJson("/api/v1/pvp-file", { mode: "file", query: true, packet });
+  if (answer?.ok && answer.profile) await chrome.storage.local.set({ pvpRemote: answer.profile });
+  return answer;
+}
+
+export function reportPvp({ server = "catquest", stats = {}, observations = [], compare, manual = false, channel = 0, alias = 0, character: sourceCharacter, fileSnapshotId = "" } = {}, tabId) {
+  const responseChannel = Number.isInteger(Number(channel)) && Number(channel) >= 1 && Number(channel) <= 256
+    ? Number(channel) : 0;
+  const responseAlias = Number.isInteger(Number(alias)) && Number(alias) >= 1 && Number(alias) <= 16
+    ? Number(alias) : 1;
+  return serial(async () => {
+    const { telemetryOff = false, pvpStatsOff = false } = await chrome.storage.local.get([
+      "telemetryOff", "pvpStatsOff",
+    ]);
+    if (telemetryOff || pvpStatsOff) {
+      await chrome.storage.session.set({ pvpActors: {} });
+      await chrome.storage.local.set({ pvpActors: {} });
+      return { ok: false };
+    }
+    const session = await chrome.storage.session.get(["character", "charactersByTab", "pvpActors"]);
+    // A game-page reload can receive a new tab mapping before the first
+    // character marker arrives. Reuse the session identity instead of
+    // dropping the PvPMeter report in that short window.
+    const fileCharacter = cleanPvpCharacter(sourceCharacter);
+    const character = fileCharacter || (Number.isInteger(tabId) ? session.charactersByTab?.[tabId] : null) || session.character;
+    if (!character?.realm || !character?.name || !character?.guid) return { ok: false };
+    if (fileCharacter) {
+      const charactersByTab = session.charactersByTab || {};
+      if (Number.isInteger(tabId)) charactersByTab[tabId] = fileCharacter;
+      await chrome.storage.session.set({ character: fileCharacter, charactersByTab });
+    }
+    const actorKey = JSON.stringify([server, character.realm, character.guid]);
+    const durable = await chrome.storage.local.get("pvpActors");
+    const actors = durable.pvpActors || session.pvpActors || {};
+    if (!actors[actorKey] && Object.keys(actors).length >= 32) delete actors[Object.keys(actors)[0]];
+    const state = actors[actorKey] || { sentAt: 0, pending: [], remote: null };
+    const pvpSentAt = state.sentAt || 0, pvpPendingObservations = state.pending || [];
+    const cleanObservations = mergePvpObservations(observations, pvpPendingObservations);
+    const cleanStats = cleanPvpStats(stats);
+    const comparison = compare && typeof compare.name === "string" && typeof compare.realm === "string" &&
+      /^[^\x00-\x1f]{1,24}$/.test(compare.name) && /^[^\x00-\x1f]{1,48}$/.test(compare.realm) &&
+      Number.isInteger(compare.gear_score) && compare.gear_score > 0 && compare.gear_score <= 10000
+      ? {name:compare.name,realm:compare.realm,gear_score:compare.gear_score,
+        ...(Number.isInteger(compare.level) && compare.level > 0 && compare.level <= 255 ? {level:compare.level} : {})}
+      : undefined;
+    const comparisonKey = JSON.stringify([comparison || null, cleanStats.gear_score, cleanStats.level]);
+    state.pending = cleanObservations;
+    actors[actorKey] = state;
+    state.character = character;
+    state.server = server;
+    state.stats = cleanStats;
+    const saveState = async () => {
+      await chrome.storage.local.set({ pvpActors: actors });
+      await chrome.storage.session.set({ pvpActors: actors });
+    };
+    await saveState();
+    if (fileSnapshotId && state.fileSnapshotId === String(fileSnapshotId)) {
+      if (Date.now() - (state.queriedAt || 0) >= 30000) {
+        state.queriedAt = Date.now();
+        const fresh = await postSignedJson("/api/v1/pvp", { mode: "query", server,
+          realm: character.realm, character, stats: cleanStats, compare: comparison });
+        if (fresh?.ok && fresh.profile) {
+          state.remote = fresh.profile;
+          await chrome.storage.local.set({pvpRemote:fresh.profile});
+        }
+        await saveState();
+      }
+      return state.remote ? { ok: true, profile: state.remote, channel: responseChannel,
+        alias: responseAlias, acknowledged: false, cached: true } : { ok: false };
+    }
+    if (manual !== true && Date.now() - pvpSentAt < 5 * 60 * 1000) {
+      // A manual request can refresh the ranking without writing a new
+      // report. Keep the query rate bounded independently of the report rate.
+      if (Date.now() - (state.queriedAt || 0) >= 30000 || state.comparisonKey !== comparisonKey) {
+        state.queriedAt = Date.now();
+        state.comparisonKey = comparisonKey;
+        const fresh = await postSignedJson("/api/v1/pvp", { mode: "query", server,
+          realm: character.realm, character, stats:cleanStats, compare:comparison });
+        if (fresh?.ok && fresh.profile) {
+          state.remote = fresh.profile;
+          await chrome.storage.local.set({pvpRemote:fresh.profile});
+        }
+        await saveState();
+      }
+      return state.remote ? { ok: true, profile: state.remote, channel: responseChannel,
+        alias: responseAlias, acknowledged: false, cached: true } : { ok: false };
+    }
+    const answer = await postSignedJson("/api/v1/pvp", {
+      mode: "report",
+      server: String(server || "catquest").slice(0, 64),
+      realm: character.realm,
+      character,
+      stats: cleanStats,
+      compare: comparison,
+      observations: cleanObservations,
+    });
+    if (answer?.ok) {
+      state.sentAt = Date.now();
+      state.queriedAt = Date.now();
+      state.pending = [];
+      state.remote = answer.profile || null;
+      state.comparisonKey = comparisonKey;
+      if (fileSnapshotId) state.fileSnapshotId = String(fileSnapshotId);
+      await saveState();
+      if (answer.profile) await chrome.storage.local.set({ pvpRemote: answer.profile });
+      return answer.profile
+        ? { ok: true, profile: answer.profile, channel: responseChannel, alias: responseAlias, acknowledged: true }
+        : { ok: false };
+    }
+    return { ok: false };
+  });
+}
+
+export function reportPvpFile(snapshot, tabId) {
+  const packet = cleanPvpWirePacket(snapshot?.payload);
+  if (!packet) return Promise.resolve({ ok: false });
+  const id = packet.split("\t", 3)[1];
+  return serial(async () => {
+    const { telemetryOff = false, pvpStatsOff = false, pvpWireOutbox = [] } =
+      await chrome.storage.local.get(["telemetryOff", "pvpStatsOff", "pvpWireOutbox"]);
+    if (telemetryOff || pvpStatsOff) return { ok: false };
+    const queue = Array.isArray(pvpWireOutbox) ? pvpWireOutbox.filter(item => item?.id && item.packet) : [];
+    const existing = queue.findIndex(item => item.id === id);
+    if (existing >= 0) queue[existing] = { id, packet, queuedAt: queue[existing].queuedAt || Date.now() };
+    else queue.push({ id, packet, queuedAt: Date.now() });
+    while (queue.length > 8) queue.shift();
+    await chrome.storage.local.set({ pvpWireOutbox: queue });
+    const answer = await sendPvpWirePacket(packet).catch(() => null);
+    if (answer?.ok) {
+      await chrome.storage.local.set({ pvpWireOutbox: queue.filter(item => item.id !== id), pvpWireLastPacket: packet });
+      return { ok: true, profile: answer.profile || null, acknowledged: true };
+    }
+    return { ok: false };
+  });
+}
+
+export async function refreshPvpSnapshot() {
+  const stored = await chrome.storage.local.get(['pvpActors','pvpRemote','pvpWireLastPacket','telemetryOff','pvpStatsOff']);
+  if (stored.telemetryOff || stored.pvpStatsOff) return null;
+  if (cleanPvpWirePacket(stored.pvpWireLastPacket)) {
+    const fresh = await queryPvpWirePacket(stored.pvpWireLastPacket).catch(() => null);
+    if (fresh?.ok && fresh.profile) return fresh.profile;
+  }
+  const old = stored.pvpRemote;
+  const actor = Object.values(stored.pvpActors || {}).find(a => a.character?.name === old?.name && a.character?.realm === old?.realm);
+  if (!actor?.character) return old || null;
+  const reply = await postSignedJson('/api/v1/pvp', {mode:'query', server:actor.server,
+    realm:actor.character.realm,character:actor.character,stats:actor.stats || {}});
+  if (reply?.ok && reply.profile) {
+    await chrome.storage.local.set({pvpRemote:reply.profile});
+    return reply.profile;
+  }
+  return old || null;
+}
+
+// Called by the existing five-minute alarm and after browser startup.
+// Read identity from the durable actor, never from whichever tab is active.
+export async function flushPvpReports() {
+  const { pvpActors = {}, pvpWireOutbox = [], telemetryOff = false, pvpStatsOff = false } =
+    await chrome.storage.local.get(["pvpActors", "pvpWireOutbox", "telemetryOff", "pvpStatsOff"]);
+  if (telemetryOff || pvpStatsOff) return;
+  const queue = Array.isArray(pvpWireOutbox) ? pvpWireOutbox.slice() : [];
+  for (const item of queue) {
+    if (!item?.packet || !cleanPvpWirePacket(item.packet)) continue;
+    const answer = await sendPvpWirePacket(item.packet).catch(() => null);
+    if (answer?.ok) {
+      const index = queue.findIndex(candidate => candidate.id === item.id);
+      if (index >= 0) queue.splice(index, 1);
+      await chrome.storage.local.set({ pvpWireOutbox: queue, pvpWireLastPacket: item.packet });
+    }
+  }
+  for (const state of Object.values(pvpActors)) {
+    if (!state?.pending?.length || !state.character) continue;
+    await reportPvp({server: state.server, character: state.character,
+      stats: state.stats, observations: []});
+  }
 }
 
 export function reportOrder({ quest, kind, locale } = {}) {
@@ -454,6 +736,30 @@ export function reportOrder({ quest, kind, locale } = {}) {
     await chrome.storage.session.set({ ordersSent: { ...ordersSent, [key]: now } });
     await postSigned("/api/v1/order", {
       quest, type: kind, locale, client: "3.3.5a",
+      realm: character?.realm || "", guid: character?.guid || "",
+    });
+  });
+}
+
+// Quest lifecycle is sent independently of voice orders so the server can
+// distinguish accepted, completed, abandoned and auto-removed quests.
+export function reportQuestLifecycle({ quest, status, locale, event_id } = {}) {
+  const statuses = new Set(["accepted", "completed", "abandoned", "removed"]);
+  if (!Number.isInteger(quest) || quest <= 0 || quest >= 1e7 ||
+      !statuses.has(status) || !/^[a-z]{2}[A-Z]{2}$/.test(locale) ||
+      !/^[0-9a-f]{16}$/.test(String(event_id || ""))) return;
+  serial(async () => {
+    const key = `${event_id}|${quest}|${status}`;
+    const { lifecycleSent = {}, character = null } = await chrome.storage.session.get([
+      "lifecycleSent", "character",
+    ]);
+    const now = Date.now();
+    if (lifecycleSent[key]) return;
+    lifecycleSent[key] = now;
+    for (const k of Object.keys(lifecycleSent)) if (now - lifecycleSent[k] > 24 * 3600 * 1000) delete lifecycleSent[k];
+    await chrome.storage.session.set({ lifecycleSent });
+    await postSigned("/api/v1/quest-lifecycle", {
+      quest, status, locale, event_id, client: "3.3.5a",
       realm: character?.realm || "", guid: character?.guid || "",
     });
   });

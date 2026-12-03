@@ -1,6 +1,6 @@
 {
   "title": "CatQuest — публичный каталог лора зон и подзон",
-  "generated_at": "2026-11-29",
+  "generated_at": "2026-12-01",
   "locale": "ruRU",
   "content_version": "3.3.5a",
   "purpose": "Самостоятельная проверка текстов лора, названий и источников до озвучки.",
@@ -17,19 +17,855 @@
     "voice_status.not_ready": "Готового трека в локальном каталоге нет."
   },
   "summary": {
-    "places": 1980,
+    "places": 2012,
     "zones": 98,
     "text": {
-      "draft": 62,
-      "missing": 946,
-      "published": 972
+      "draft": 70,
+      "missing": 921,
+      "published": 1021
     },
     "voice": {
-      "not_ready": 1008,
-      "ready": 972
+      "not_ready": 991,
+      "ready": 1021
     }
   },
   "places": [
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 2279,
+      "subzone": "The Hoard",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Сокровищница — оружейная кладовая Алого бастиона в Стратхольме. За Залом Света Алый орден хранит здесь запас оружия, а командир пушек Вилли превращает зал в огневую позицию против тех, кто пробивается в город. Это не просто склад: каждая пушка и каждый ящик напоминают, что крестоносцы держатся за руины силой дисциплины, стали и непрерывного огня.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Hoard",
+        "https://warcraft.wiki.gg/wiki/Scarlet_Bastion"
+      ],
+      "notes": "Подзона Стратхольма, Алый бастион; английское имя клиента — The Hoard. Состояние WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4342,
+      "subzone": "Акерус: Черный оплот",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Акерус: Черный оплот — некрополь и главная база рыцарей Черного клинка. В дни службы Королю-личу отсюда рыцари смерти отправляются против Алого ордена, а в его сердце работают рунические кузницы и некроманты. Поднятый над Восточными Чумными землями Акерус хранит память о прежних хозяевах и готовит своих воинов к разрыву с Плетью. Для нового рыцаря смерти это не просто крепость, а место, где начинается путь к собственной воле.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Acherus:_The_Ebon_Hold",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовый ID Акеруса внутри инстанса Алого анклава; состояние WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4356,
+      "subzone": "Разлом Смерти",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Разлом Смерти — передовая крепость Плети в Алом анклаве. Из этого укрепления нежить давит на дороги, фермы и заставы Алого ордена, превращая окрестности в постоянное поле боя. Для рыцарей смерти это рубеж, где служба Королю-личу становится настоящим наступлением. После падения Разлома Смерти путь к Светлой Надежде открывается, но цена победы только начинает проявляться.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Death%27s_Breach",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовый ID Разлома Смерти внутри Алого анклава; состояние WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4349,
+      "subzone": "Тихоземская лесопилка",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Тихоземская лесопилка снабжает Алый орден древесиной для стен, башен и осадных работ. Здесь трудятся рабочие под охраной крестоносцев, не замечая, как фронт подступает к самой деревне. В цепочке рыцаря смерти лесопилка становится одной из уязвимых точек Алого анклава. Удар по снабжению открывает дорогу к его сердцу.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Havenshire_Lumber_Mill",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовая подлокация кампании Алого анклава в WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4365,
+      "subzone": "Тихоземская шахта",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Тихоземская шахта даёт Алому ордену руду для оружия и укреплений. Под землёй рабочие продолжают добычу, пока наверху крестоносцы готовятся к осаде и новым нападениям. Для Плети шахта важна как источник металла и как место, где можно ударить по тылу врага. Разрушение её работы лишает Алый анклав части сил перед решающей атакой.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Havenshire_Mine",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовая подлокация кампании Алого анклава в WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4350,
+      "subzone": "Тихоземские стойла",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Тихоземские стойла держат лошадей, на которых Алый орден патрулирует деревню и ближайшие дороги. Для крестоносцев конь означает связь между заставами, а для Короля-лича — ещё один ресурс, который можно отнять или обратить против хозяев. Здесь рыцари смерти сталкиваются с тем, как быстро привычный порядок рушится под натиском Плети. Путь через стойла ведёт войну прямо к воротам Тихоземья.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Havenshire_Stables",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовая подлокация кампании Алого анклава в WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4348,
+      "subzone": "Тихоземские фермы",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Тихоземские фермы кормят гарнизон Алого ордена и служат ему мирной маской. Между амбарами и полями крестьяне стараются жить обычной жизнью, пока неподалёку собираются мёртвые армии. Для Плети эти поля — удобная цель, а для рыцарей смерти — напоминание, что война Короля-лича приходит не только в крепости. Каждый разрушенный двор ослабляет оборону Тихоземья.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Havenshire_Farms",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовая подлокация кампании Алого анклава в WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 4347,
+      "subzone": "Тихоземье",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Тихоземье — деревня Алого ордена в инстансной версии Восточных Чумных земель. За частоколом крестоносцы держат дома, поля и дороги, уверенные, что очищают Лордерон от нежити. Для рыцарей смерти это первая живая земля, которую предстоит превратить в поле войны. Здесь особенно ясно видно, что Алый орден боится не только Плети, но и самой возможности возвращения павших.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Havenshire",
+        "https://warcraft.wiki.gg/wiki/Death_knight_starting_experience"
+      ],
+      "notes": "Фазовая локация кампании Алого анклава в WotLK 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "стартовая кампания рыцарей смерти",
+        "Алый анклав",
+        "битва за Светлую Надежду"
+      ],
+      "source_file": "docs/places/zones/eastern-plaguelands.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Аметистовые врата",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Аметистовые врата — городской вход в Даларан, обращённый к Площадке Краса. Через них в город проходят те, кто прибывает по дорогам или воздушными маршрутами, а маги Кирин-Тора следят за безопасностью прохода. За воротами начинаются площади и башни парящего города, где нейтральные улицы соседствуют с кварталами двух фракций.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Dalaran",
+        "https://warcraft.wiki.gg/wiki/The_Schools_of_Arcane_Magic"
+      ],
+      "notes": "Название взято из русской локализации подзоны; английское соответствие — The Violet Gate.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Благодарность за отвагу",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Благодарность за отвагу — зал Серебряного Анклава, где союзники Альянса принимают гостей и чествуют тех, кто помог защищать Даларан. Здесь звучат новости с фронта, обсуждаются поручения и поддерживается связь между магами, военными и посланниками. За приветливой обстановкой не исчезает напряжение: Серебряный союз продолжает следить за Похитителями Солнца.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Silver_Enclave",
+        "https://warcraft.wiki.gg/wiki/Dalaran"
+      ],
+      "notes": "В русской локализации это внутренняя подзона A Hero's Welcome.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Ведьма и Ворон",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Ведьма и Ворон — таверна в Клоаке Даларана, где собираются те, кто предпочитает оставаться в тени. Здесь встречаются наёмники, торговцы редкостями и посланники, которым не нужны свидетели на верхних улицах. Вокруг шумят каналы и скрытые рынки, поэтому таверна стала естественным местом для слухов, тайных сделок и опасных поручений.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Underbelly",
+        "https://wowwiki.fandom.com/ru/wiki/%D0%94%D0%B0%D0%BB%D0%B0%D1%80%D0%B0%D0%BD"
+      ],
+      "notes": "Русское имя и расположение сверены по локализованному перечню подзон Даларана; фактическая роль описана через Клоаку и её нейтральные таверны.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Даларанский торговый банк",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Даларанский торговый банк принимает деньги и ценности путешественников, которые проходят через столицу Кирин-Тора. Его служащие работают среди лавок Вечерней Зари, рядом с товарами и посланиями со всего Нордскола. Банк напоминает, что Даларан живёт не только магией и войной: здесь хранят результаты труда тех, кто прибывает в город из далёких земель.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Dalaran",
+        "https://warcraft.wiki.gg/wiki/Template:Dalaran_(Northrend)"
+      ],
+      "notes": "В русской локализации соответствует Dalaran Merchant's Bank.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Еще по сто",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Еще по сто — винная и сырная лавка рядом с северо-восточными улицами Даларана. Здесь путешественники покупают напитки и еду, а городские жители встречаются после долгого дня. За вывеской с вороном скрывается не только обычный магазин: она связана с тайными дорогами Клоаки и потому привлекает не одних торговцев.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/One_More_Glass",
+        "https://warcraft.wiki.gg/wiki/Convention_at_the_Legerdemain"
+      ],
+      "notes": "В русской локализации соответствует One More Glass; не путать с таверной Ведьма и Ворон в Клоаке.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Нити судьбы",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Нити судьбы — небольшая лавка в Площади Руноплета, где продают ткани и вещи для путешественников. Улица вокруг неё соединяет торговые места, гостиницы и главные площади Даларана. В городе, через который проходят армии, маги и посланники, даже тихая лавка становится частью большой сети дорог и решений.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Dalaran",
+        "https://warcraft.wiki.gg/wiki/Template:Dalaran_(Northrend)"
+      ],
+      "notes": "В русской локализации соответствует The Threads of Fate; текст описывает магазин без неподтверждённых деталей владельца.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Охранные ткани",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Охранные ткани — небольшая лавка портных в Торговой палате волшебников. Здесь хранят ткани, нити и зачарованные материалы, необходимые мастерам Даларана. За прилавком работают специалисты, которые превращают обычное ремесло в защиту от холода, магии и опасностей северной войны.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Talismanic_Textiles",
+        "https://warcraft.wiki.gg/wiki/Magus_Commerce_Exchange"
+      ],
+      "notes": "В русской локализации соответствует Talismanic Textiles; это магазин внутри Торговой палаты волшебников.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Полный арсенал",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Полный арсенал — оружейная лавка в районе Вечерней Зари. Здесь хранят клинки, булавы и другое оружие для тех, кто отправляется на северный фронт или защищает город. Даларан привык к приезжим героям, поэтому в его торговых рядах рядом с магическими реагентами всегда находятся вещи для обычной, тяжёлой войны.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Arsenal_Absolute",
+        "https://warcraft.wiki.gg/wiki/Dalaran"
+      ],
+      "notes": "В русской локализации соответствует The Arsenal Absolute.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 4740,
+      "subzone": "Серебряный Анклав",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Серебряный Анклав — посольство и крепость Серебряного союза в Даларане. Высшие эльфы и их союзники защищают здесь интересы Альянса, принимают посланников и наблюдают за Похитителями Солнца. Квартал выглядит торжественно, но его стража готова к конфликту: старое противостояние двух группировок ощущается даже в городе, который должен быть общим убежищем.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Silver_Enclave",
+        "https://warcraft.wiki.gg/wiki/Dalaran_(Northrend)_NPCs"
+      ],
+      "notes": "В текущем реестре встречается вариант «Серебряный Союз»; запись добавлена также под именем, которое приходит от клиента.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 4395,
+      "zone": "Даларан",
+      "zone_en": "Dalaran",
+      "area_id": 0,
+      "subzone": "Чудо чудное",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Чудо чудное — лавка игрушек и необычных подарков в центре Даларана. Здесь продают механические диковинки, бумажные игрушки и вещи, которые превращают короткую прогулку в маленькое приключение. Среди строгих башен Кирин-Тора это место напоминает, что в городе магов остаётся место детскому любопытству и радости.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/A_Visit_To_The_Wonderworks",
+        "https://warcraft.wiki.gg/wiki/Dalaran"
+      ],
+      "notes": "В русской локализации соответствует The Wonderworks.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 65,
+      "zone": "Драконий Погост",
+      "zone_en": "Dragonblight",
+      "area_id": 4165,
+      "subzone": "Молот Агмара",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "draft",
+      "voice_status": "not_ready",
+      "text": "Молот Агмара — крепость Орды в южной части Драконьего Погоста. Здесь орки и таунка собирают силы для войны с Плетью, охраняют дороги и поддерживают связь с другими гарнизонами Нордскола. За стенами кипит военная работа, а вокруг лежат земли, где некрополи и драконьи святилища напоминают о цене затянувшейся войны.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Agmar%27s_Hammer"
+      ],
+      "notes": "Area ID и русское название сверены с AreaTable 3.3.5a.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "Врата Гнева",
+        "битва у Драконьего Покоя",
+        "война с Плетью"
+      ],
+      "source_file": "docs/places/zones/dragonblight.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Башня магов",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Башня магов — высокий оплот чародеев в Квартале магов. В её залах хранятся реагенты, книги и знания о порталах, а маги следят, чтобы тайные искусства не обернулись угрозой для столицы. Отсюда открываются дороги к другим городам Альянса, поэтому башня служит и школой, и важным узлом королевской связи.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Wizard%27s_Sanctum",
+        "https://warcraft.wiki.gg/wiki/The_Mage_Quarter"
+      ],
+      "notes": "В AreaTable 3.3.5a английское имя — Wizard's Sanctum; русское имя взято из запроса клиента.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Каналы",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Каналы Штормграда разделяют городские кварталы и связывают их мостами. У воды работают рыбаки, а под стенами стоят укрепления, среди которых находится тюрьма, где держат врагов королевства. Синяя вода отражает белый камень столицы, но за спокойными набережными скрываются тайные проходы и места, где стража не всегда успевает заметить чужака.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Canals_(Stormwind_City)",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City_(original)"
+      ],
+      "notes": "Район описан по состоянию старого Штормграда до изменений Катаклизма.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Квартал Дворфов",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Квартал Дворфов занимает северо-восточную часть Штормграда и хранит особый уклад союзников из Стальгорна. Здесь дымят кузни, гремят молоты и работают мастера горного дела, инженерии и оружейного ремесла. В глубине квартала находится станция Подземного поезда, связывающая человеческую столицу со Стальгорном и ускоряющая движение войск и посланников.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Dwarven_District",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City_(original)"
+      ],
+      "notes": "Подземный поезд упомянут как часть мира, без игровых инструкций.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Квартал магов",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Квартал магов занимает южную часть Штормграда и хранит знания, которыми люди защищают столицу. В Святилище волшебников маги изучают тайные искусства и поддерживают порталы, а в таверне «Синий отшельник» встречаются учёные и путешественники. Неподалёку находится «Поджарый ягнёнок» — место, связанное с чернокнижниками и опасными заклинаниями.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Mage_Quarter",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City"
+      ],
+      "notes": "Названия заведений оставлены в русской форме клиента; события после 3.3.5 не используются.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Крепость Штормграда",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Крепость Штормграда — резиденция короля и место, где принимаются решения о судьбе человеческого королевства. За стенами находятся тронный зал, королевские покои, библиотека и помещения для военных советов. Сюда приходят послы, командиры и герои, а над крепостью постоянно ощущается ответственность за город и за весь Альянс.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Stormwind_Keep",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City_(original)"
+      ],
+      "notes": "Состояние крепости ограничено периодом до Катаклизма.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Палаты Героев",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Палаты Героев — зал, где собираются прославленные защитники Альянса и те, кто готов продолжить их дело. Здесь вспоминают военные походы, обсуждают новые угрозы и готовят бойцов к испытаниям. Стены зала напоминают, что величие Штормграда держится не только на камне, но и на людях, которые готовы встать на его защиту.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Champions%27_Hall",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City"
+      ],
+      "notes": "Описание ограничено функцией места в старом Штормграде; поздние военные события не добавлены.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Собор Света",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Собор Света — главный храм Штормграда и место, где служители Света помогают раненым, сиротам и тем, кто возвращается с войны. Его своды стали символом восстановленной столицы, а паладины и жрецы отсюда отправляются туда, где людям нужна защита. Для горожан собор остаётся не только святыней, но и обещанием, что после разрушения жизнь может начаться заново.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Cathedral_of_Light",
+        "https://warcraft.wiki.gg/wiki/Cathedral_Square"
+      ],
+      "notes": "События поздних дополнений не используются.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Соборная площадь",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Соборная площадь — духовный центр Штормграда, расположенный к северу от Торгового квартала. Здесь проповедуют служители Света, помогают сиротам и принимают тех, кто ищет утешения после войны. Над площадью возвышается Собор Света, а рядом городские чиновники и строители следят за жизнью столицы.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Cathedral_Square",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City_(original)"
+      ],
+      "notes": "Текст описывает Соборную площадь как район; сам собор вынесен в отдельную запись.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Ставка Командования",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Ставка Командования находится в Старом городе, среди казарм и тренировочных площадок. Здесь офицеры распределяют стражу, готовят донесения и следят за безопасностью улиц. Рядом работают разведчики ШРУ, поэтому в ставке знают не только о нападениях на стены, но и о заговорах, которые начинаются далеко за пределами столицы.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Command_Center",
+        "https://warcraft.wiki.gg/wiki/Old_Town"
+      ],
+      "notes": "В клиенте встречается русское имя «Ставка Командования»; английская привязка — Command Center.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Старый город",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Старый город — квартал казарм, мастерских и неприметных дворов к юго-востоку от крепости Штормграда. Здесь служат солдаты, тренируются бойцы и работают агенты, которым важнее тайна, чем парадная слава. На улицах много таверн и оружия, а за стенами домов ведутся дела, о которых знать предпочитает не говорить вслух.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Old_Town",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City"
+      ],
+      "notes": "Тон намеренно нейтральный: квартал показан и как военный, и как жилой район.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "Торговый квартал",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Торговый квартал — деловое сердце Штормграда, куда сходятся дороги из всех частей города. Здесь работают лавки, банк, аукционный дом и таверны, поэтому на улицах постоянно встречаются купцы, ремесленники и посланники короны. За внешним шумом скрывается основа городской жизни: именно здесь проходят товары, деньги и новости со всего Альянса.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Trade_District",
+        "https://warcraft.wiki.gg/wiki/Stormwind_City"
+      ],
+      "notes": "Район описан без привязки к игровым услугам как к игровым механикам.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
+    {
+      "continent": "",
+      "zone_id": 1519,
+      "zone": "Штормград",
+      "zone_en": "Stormwind City",
+      "area_id": 0,
+      "subzone": "ШРУ",
+      "subzone_en": "",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "ШРУ — скрытая разведывательная служба Штормграда, работающая из Старого города. Её агенты собирают сведения, следят за преступниками и вмешиваются в дела, которые нельзя поручить обычной страже. Внешне здесь царит тишина казарм, но за дверями обсуждают шпионаж, контрабанду и угрозы королевству.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/SI:7_(Stormwind_City)",
+        "https://warcraft.wiki.gg/wiki/Old_Town"
+      ],
+      "notes": "Используется русское название фракции из клиента; SI:7 расшифровано как разведслужба Штормграда.",
+      "content_version": "3.3.5a",
+      "content_scope": "World of Warcraft до Катаклизма",
+      "content_events": [
+        "восстановление столицы после Первой войны",
+        "возвращение Вариана Ринна",
+        "война Альянса с Ордой"
+      ],
+      "source_file": "docs/places/zones/stormwind-city.json",
+      "catalog_only": true
+    },
     {
       "continent": "Восточные королевства",
       "zone_id": 36,
@@ -2564,6 +3400,25 @@
       "text_status": "published",
       "voice_status": "ready",
       "text": "Северный Дол — разрушенный городок к северу от часовни Последней Надежды, на пути к перевалу в Кель'Талас. Живых здесь давно нет: по руинам скользят банши и незримые безглазые соглядатаи Плети, а воду соседнего озера отравили и населили порченые элементали. Говорят, именно здесь сын Тириона Фордринга отрёкся от Серебряной Длани и ушёл к Алому ордену.",
+      "sources": [],
+      "notes": "",
+      "content_version": "shared",
+      "content_scope": "",
+      "content_events": [],
+      "source_file": "docs/places/places.csv"
+    },
+    {
+      "continent": "Восточные королевства",
+      "zone_id": 139,
+      "zone": "Восточные Чумные земли",
+      "zone_en": "Eastern Plaguelands",
+      "area_id": 2279,
+      "subzone": "Сокровищница",
+      "subzone_en": "The Hoard",
+      "scope": "subzone",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Сокровищница — оружейная кладовая Алого бастиона в Стратхольме. За Залом Света Алый орден хранит здесь запас оружия, а командир пушек Вилли превращает зал в огневую позицию против тех, кто пробивается в город. Это не просто склад: каждая пушка и каждый ящик напоминают, что крестоносцы держатся за руины силой дисциплины, стали и непрерывного огня.",
       "sources": [],
       "notes": "",
       "content_version": "shared",
@@ -12643,15 +13498,18 @@
       "subzone": "Бастион Вечной Скорби",
       "subzone_en": "Kil'sorrow Fortress",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Бастион Вечной Скорби — крепость к юго-западу от Награнда, где клан Кровавой Глазницы держит свои владения. За стенами огры и их союзники следят за дорогами, ведущими к Пустоверти и лагерям Пылающего Легиона. Место хранит следы жестоких походов: здесь мало мирных жителей, зато много оружия, дозоров и пленных.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Kil%27sorrow_Fortress",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "В запросе клиента название иногда приходит усечённым как «Бастион Вечной».",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -12835,15 +13693,18 @@
       "subzone": "Земли Предков",
       "subzone_en": "Ancestral Grounds",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Земли Предков — священная область Награнда, где маг'хары и дренеи вспоминают тех, кто жил до падения Дренора. Здесь чтят духов, старые кланы и связь народа с землёй, а любые раскопки или охота воспринимаются как вмешательство в покой умерших. Вдали от поселений равнина кажется безмятежной, но её тишина наполнена памятью о войнах.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Ancestral_Grounds",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Факты ограничены назначением области и общим лором Награнда.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -12854,15 +13715,18 @@
       "subzone": "Клановая Стража",
       "subzone_en": "Clan Watch",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Клановая Стража — место, связанное с клановыми дорогами и сторожевыми постами Награнда. Здесь следят за перемещением чужих отрядов и защищают проходы между поселениями, пастбищами и священными землями. Область напоминает о времени, когда орочьи кланы сами определяли судьбу равнин, а не подчинялись единому властителю или армии извне.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Clan_Watch",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Нейтральное описание по названию области и перечню подзон; без выдуманного владельца поста.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -12911,15 +13775,18 @@
       "subzone": "Круг Испытаний",
       "subzone_en": "The Ring of Trials",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Круг Испытаний — древняя арена Награнда, где воины проверяют силу перед зрителями и соперниками. Каменные столбы отмечают границы поля, а вокруг проходят дороги между Гарадаром, Телааром и другими поселениями равнин. Здесь помнят старые орочьи обычаи, но теперь арену используют и те, кто хочет доказать своё право называться чемпионом.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Ring_of_Trials",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Не смешивать с Кольцом Крови — отдельной ареной в Награнде.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -12987,15 +13854,18 @@
       "subzone": "Небесный лагерь",
       "subzone_en": "Aeris Landing",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Небесный лагерь — стоянка торговцев Консорциума в южной части Награнда. Эфириалы следят за потоками товаров и редкими кристаллами, сохраняя деловой нейтралитет среди чужих войн. Отсюда дороги ведут к Ошу'гуну и дальним равнинам, а местные торговцы предпочитают нанимать защитников, когда собственных сил недостаточно.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Aeris_Landing",
+        "https://warcraft.wiki.gg/wiki/The_Consortium"
+      ],
+      "notes": "В английском источнике — Aeris Landing; русское имя взято из AreaTable.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13082,15 +13952,18 @@
       "subzone": "Охотничий лагерь Эрнестуэя",
       "subzone_en": "Nesingwary Safari",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Охотничий лагерь Эрнестуэя стоит на северо-востоке Награнда, среди богатых дичью равнин. Экспедиция Хемета Эрнестуэя охотится здесь на ветрокрылов, талбуков и элекков, изучая повадки больших зверей. В лагере встречаются следопыты, охотники и их помощники, а дороги вокруг ведут к пастбищам и к границе с Зангартопью.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Nesingwary_Safari",
+        "https://warcraft.wiki.gg/wiki/The_Nagrand_Safari_quest_chain"
+      ],
+      "notes": "В запросе клиента название может быть усечено до «Охотничий лагерь Эрнестуэ».",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13122,15 +13995,18 @@
       "subzone": "Перевал Трепещущего Тростника",
       "subzone_en": "Windyreed Pass",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Перевал Трепещущего Тростника — узкая дорога между Награндом и болотами Зангартопи. Ветер гонит по низинам сухие стебли, а скалы по сторонам скрывают небольшие лагеря и следы старых переходов. Через перевал идут охотники, торговцы и воины, поэтому спокойная на вид тропа часто оказывается местом встречи разных сил Запределья.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Windyreed_Pass",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "В запросе клиента название может быть усечено до «Перевал Трепещущего Трост».",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13160,15 +14036,18 @@
       "subzone": "Пограничные холмы",
       "subzone_en": "The Barrier Hills",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Пограничные холмы лежат на краю Награнда, где зелёные равнины уступают место дорогам к соседним землям. Между каменными грядами проходят караваны, охотники и разведчики, а в укрытиях прячутся те, кто не хочет встречаться с патрулями. Здесь особенно заметно, как открытый край Запределья связан с войной за каждый перевал и источник воды.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Barrier_Hills",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Описание ограничено функцией природной пограничной области; конкретная фракция не приписывается без источника.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13179,15 +14058,18 @@
       "subzone": "Поля Духов",
       "subzone_en": "Spirit Fields",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Поля Духов раскинулись у священных мест Награнда, где земля хранит память о погибших дренеях и орках. Среди травы встречаются следы древних стоянок, а шаманы слышат голоса предков и духов земли. Для одних это место молитвы и памяти, для других — опасная открытая равнина, где любой шум привлекает хищников и воинов.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Spirit_Fields",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Текст не связывает Поля Духов с одним конкретным культом: источники описывают область через духов Награнда.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13236,15 +14118,18 @@
       "subzone": "Расщелина Южного Ветра",
       "subzone_en": "Southwind Cleft",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Расщелина Южного Ветра прорезает южные склоны Награнда и ведёт между открытыми равнинами и лагерями к югу. Узкие стены защищают путников от ветра, но позволяют засадам скрываться до последнего мгновения. Через расщелину проходят охотники, разведчики и караваны, которым нужно быстро пересечь край, где мирные дороги соседствуют с лагерями врагов.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Southwind_Cleft",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Описание ограничено географией перевала; конкретные события не приписываются.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13295,15 +14180,18 @@
       "subzone": "Сумеречная гряда",
       "subzone_en": "The Twilight Ridge",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Сумеречная гряда — каменистый край на востоке Награнда, где вечерний свет ложится на холмы и разбитые дороги. Между уступами скрываются небольшие лагеря, а с высоты видны пути к Телаару, Халаа и охотничьим стоянкам. Здесь нет одной господствующей силы: равнину делят кочевники, охотники и отряды, ищущие удобную позицию.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/The_Twilight_Ridge",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Нейтральное описание природной области без неподтверждённой истории поселения.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13335,15 +14223,18 @@
       "subzone": "Телаарская котловина",
       "subzone_en": "Telaari Basin",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Телаарская котловина — низина вокруг владений Телаара, где зелёные пастбища спускаются к воде и каменным дорогам. Здесь пасутся стада, проходят караваны и встречаются разведчики Альянса, следящие за соседними лагерями. Открытая местность удобна для торговли и охоты, но почти не оставляет укрытий, когда в Награнде начинается новая стычка.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Telaari_Basin",
+        "https://warcraft.wiki.gg/wiki/Telaar"
+      ],
+      "notes": "В запросе клиента название иногда приходит как «Котловина Телаари».",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -13394,15 +14285,18 @@
       "subzone": "Холм Боевого Молота",
       "subzone_en": "Warmaul Hill",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Холм Боевого Молота — вершина на северо-западе Награнда, занятая свирепым племенем огров. Ими правит Чо'вар Грабитель, а под горой сохраняются следы старых владений гроннов, которых огры когда-то вытеснили. Вокруг холма постоянно идут столкновения с другими племенами, поэтому каждый подъём к вершине превращается в опасное испытание.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Warmaul_Hill",
+        "https://warcraft.wiki.gg/wiki/Nagrand_(original)"
+      ],
+      "notes": "Состояние и события ограничены эпохой The Burning Crusade.",
       "content_version": "shared",
       "content_scope": "",
       "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "source_file": "docs/places/zones/nagrand.json"
     },
     {
       "continent": "Запределье",
@@ -30799,15 +31693,22 @@
       "subzone": "Аметистовая цитадель",
       "subzone_en": "The Violet Citadel",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
-      "content_version": "shared",
-      "content_scope": "",
-      "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Аметистовая цитадель — высокая башня в Даларане, где маги Кирин-Тора хранят знания и следят за безопасностью города. В её залах работает верховный маг Варгот, а рядом находятся помещения, связанные с исследованиями и защитой столицы. Башня выглядит спокойной, но её стены помнят войну с Плетью и опасность, которую маги держат под контролем.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Dalaran",
+        "https://warcraft.wiki.gg/wiki/The_Violet_Citadel"
+      ],
+      "notes": "Не смешивать с Аметистовой крепостью, тюрьмой The Violet Hold.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json"
     },
     {
       "continent": "Нордскол",
@@ -30837,8 +31738,8 @@
       "subzone": "Вечерняя Заря",
       "subzone_en": "The Eventide",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Вечерняя Заря — спокойный район на окраине Даларана, где путешественники могут перевести дух после дороги. Здесь меньше магических башен и боевых посланников, зато хорошо видно, как парящий город живёт обычной жизнью. За воротами начинается путь к другим районам Нордскола.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/The_Eventide"
@@ -30944,8 +31845,8 @@
       "subzone": "Клоака",
       "subzone_en": "The Underbelly",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Клоака — тёмное подземелье под Далараном, где сходятся контрабандисты, наёмники и те, кто не хочет показываться на свету. Здесь работают торговцы редкостями, а в Круге Воли бойцы выясняют отношения на арене. Даже под защитой Кирин-Тора этот угол города живёт по своим законам.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/The_Underbelly"
@@ -30969,15 +31870,22 @@
       "subzone": "Круг Воли",
       "subzone_en": "Circle of Wills",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
-      "text": "",
-      "sources": [],
-      "notes": "",
-      "content_version": "shared",
-      "content_scope": "",
-      "content_events": [],
-      "source_file": "docs/places/places.csv"
+      "text_status": "published",
+      "voice_status": "ready",
+      "text": "Круг Воли находится в Клоаке Даларана и служит ареной для тех, кто предпочитает решать споры силой. Под городскими улицами бойцы собираются среди каналов и мостков, а зрители наблюдают за поединками. Это место напоминает, что даже под защитой Кирин-Тора Даларан остаётся городом, где у каждого квартала есть собственные правила.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Circle_of_Wills",
+        "https://warcraft.wiki.gg/wiki/The_Underbelly"
+      ],
+      "notes": "В WotLK Круг Воли относится к Клоаке; поздние версии подземелий не учитываются.",
+      "content_version": "3.3.5a",
+      "content_scope": "Wrath of the Lich King",
+      "content_events": [
+        "перенос города в Нордскол",
+        "противостояние Серебряного союза и Похитителей Солнца",
+        "оборона Аметистовой крепости"
+      ],
+      "source_file": "docs/places/zones/dalaran.json"
     },
     {
       "continent": "Нордскол",
@@ -31007,8 +31915,8 @@
       "subzone": "Памятник Антонидасу",
       "subzone_en": "Antonidas Memorial",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Памятник Антонидасу напоминает жителям Даларана о великом архимаге и последнем защитнике старого города. Вокруг памятника маги и ученики Кирин-Тора вспоминают падение Даларана и тех, кто погиб, сдерживая Плеть. Это место тише городских площадей, но его история чувствуется особенно остро.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Antonidas_Memorial"
@@ -31032,8 +31940,8 @@
       "subzone": "Площадка Краса",
       "subzone_en": "Krasus' Landing",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Площадка Краса — воздушная гавань Даларана и место прибытия драконов и воздушных кораблей. Отсюда открывается вид на Лес Хрустальной Песни, а путешественники отправляются к главным крепостям Нордскола. На площадке всегда слышны команды погонщиков и шум прибывающих путников.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Krasus%27_Landing"
@@ -31076,8 +31984,8 @@
       "subzone": "Площадь Руноплета",
       "subzone_en": "Runeweaver Square",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Площадь Руноплета — центральная площадь Даларана, где магические руны светятся прямо под ногами прохожих. Отсюда легко добраться к главным башням, торговым улицам и порталам города. Здесь постоянно встречаются искатели приключений, посланники фракций и ученики Кирин-Тора.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Runeweaver_Square"
@@ -31101,8 +32009,8 @@
       "subzone": "Прибежище Похитителя Солнца",
       "subzone_en": "Sunreaver's Sanctuary",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Прибежище Похитителя Солнца — штаб Похитителей Солнца и главная опора Орды в Даларане. Кровавые эльфы следят здесь за интересами Кель'Таласа, принимают посланников и готовят магов к войне. Напряжение с Серебряным союзом ощущается в каждом разговоре.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Sunreaver%27s_Sanctuary"
@@ -31126,8 +32034,8 @@
       "subzone": "Серебряный Союз",
       "subzone_en": "The Silver Enclave",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Серебряный Союз — крепость и посольство Альянса в Даларане. Здесь высшие эльфы и их союзники наблюдают за Похитителями Солнца, защищают интересы своей фракции и поддерживают порядок в городе. За стенами квартала магическая борьба превращается в политическое противостояние.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/The_Silver_Enclave"
@@ -31151,8 +32059,8 @@
       "subzone": "Торговая палата волшебников",
       "subzone_en": "Magus Commerce Exchange",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Торговая палата волшебников — шумный рынок Даларана, где продают оружие, броню, реагенты и магические товары со всего Азерота. Здесь собираются ремесленники и путешественники, а над прилавками постоянно вспыхивают чары. Это самое оживлённое место города после Площади Руноплета.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Magus_Commerce_Exchange"
@@ -31176,8 +32084,8 @@
       "subzone": "Укрытие Варгота",
       "subzone_en": "Vargoth's Retreat",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Укрытие Варгота — тихий уголок Даларана, связанный с башней мага и его странными исследованиями. Здесь меньше торгового шума, зато чаще встречаются магические артефакты и следы старых экспериментов. Даже в таком безопасном городе не всякая тайна Кирин-Тора лежит на виду.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Vargoth%27s_Retreat"
@@ -33722,8 +34630,8 @@
       "subzone": "Долина Эха",
       "subzone_en": "Valley of Echoes",
       "scope": "subzone",
-      "text_status": "missing",
-      "voice_status": "not_ready",
+      "text_status": "published",
+      "voice_status": "ready",
       "text": "Долина Эха — юго-восточный проход в Ледяную Корону и первая опорная точка Серебряного Авангарда на леднике. Под командованием Тириона Фордринга крестоносцы закрепились здесь, чтобы открыть путь через Разлом к логову Плети — Скорбному Холму. В долине постоянно идут бои: разведчики сражаются с забытыми глубинными убийцами, а из снегов появляются паутины, засады и новые отряды нежити. Отсюда начинается наступление на сердце владений Короля-лича.",
       "sources": [
         "https://warcraft.wiki.gg/wiki/Valley_of_Echoes",
@@ -38762,6 +39670,126 @@
       "notes": "Базовая запись инстанса; общий текст без привязки к крылу."
     },
     {
+      "area_id": 2057001,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Главный склеп",
+      "subzone_en": "The Great Ossuary",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Главный склеп. Внизу, в подвале, свалены кости, и среди них стоит самый грозный из костяных стражей школы — Громоклин. Ключ от смотровой у него. Без этого ключа дорога вглубь школы закрыта.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Scholomance_%28Classic%29"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057002,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Зал Тайн",
+      "subzone_en": "Hall of Secrets",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Зал Тайн. Здесь хранят знания школы, и бережёт их хранитель знаний Полкелт с помощью мертвецов. По залу бродят зомби, и каждый носит в себе заразу. Когда такой мертвец лопается, хворь брызжет во все стороны.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Hall_of_Secrets_%28Scholomance%29"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057003,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Склеп Теней",
+      "subzone_en": "The Shadow Vault",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Склеп Теней. Здесь ждёт леди Иллюсия Барова — жена лорда Алексея и хозяйка Каэр Дарроу. Её семья продала свой дом Плети за обещание вечной жизни. Вечность досталась ей вот такая: нежитью в собственном склепе.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Shadow_Vault_%28Scholomance%29"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057004,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Зал Проклятых",
+      "subzone_en": "Hall of the Damned",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Зал Проклятых. Здесь работает доктор Теолен Крастинов, которого зовут Мясником. Годами он резал и пытал живых в этих стенах, и на его счету тысячи смертей. Среди его жертв — Ева Саркофф: её останки до сих пор здесь.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Hall_of_the_Damned"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057005,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Семейный склеп Баровых",
+      "subzone_en": "Barov Family Vault",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Семейный склеп Баровых. Здесь стоит лорд Алексей Баров — тот, кто отдал свой замок Культу Проклятых. Он хотел бессмертия для себя и своей семьи, и Плеть сдержала слово по-своему. Теперь он нежить, а его род служит школе, которую он сам впустил в свой дом.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Barov_Family_Vault"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057006,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Ведьмин зал",
+      "subzone_en": "The Coven",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Ведьмин зал. Урок здесь ведёт инструктор Коварнесса, наставница тёмной магии. Её ученики осваивают то, что пригодится Плети в войне с живыми.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Coven_%28subzone%29"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057007,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Склеп Равениана",
+      "subzone_en": "Vault of the Ravenian",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Склеп Равениана. Здесь обитает Равениан — один из самых могучих слуг Кел'Тузада. Он всегда готов сожрать ученика, который показал слабость. Обычно в этом склепе тихо: громко тут кричат только однажды.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Vault_of_the_Ravenian"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
+      "area_id": 2057008,
+      "map_id": 289,
+      "zone": "Некроситет",
+      "zone_en": "Scholomance",
+      "subzone": "Кабинет Директора",
+      "subzone_en": "Headmaster's Study",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Кабинет Директора. Это сердце Некроситета: вокруг на двух ярусах шесть залов, и в каждом сидит наставник школы. Директор — тёмный магистр Гандлинг, смертный некромант. Сам он выйдет к вам, только когда падут все шестеро наставников вместе с их учениками.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Scholomance_%28Classic%29"
+      ],
+      "notes": "Подзона подтверждена текущими сценариями Некроситета и клиентской локализацией 3.3.5a; synthetic area_id используется, потому что AreaTable отдаёт только родительский area_id 2057."
+    },
+    {
       "area_id": 1584,
       "map_id": 230,
       "zone": "Глубины Черной горы",
@@ -38786,6 +39814,22 @@
         "https://warcraft.wiki.gg/wiki/Blackrock_Spire"
       ],
       "notes": "Базовая запись инстанса; общий текст без привязки к крылу."
+    },
+    {
+      "area_id": 318,
+      "map_id": 318,
+      "zone": "Стратхольм",
+      "zone_en": "Stratholme",
+      "subzone": "Перчатка",
+      "subzone_en": "The Gauntlet",
+      "kind": "dungeon",
+      "expansion": "Classic",
+      "text": "Перчатка — мёртвая сторона Стратхольма, куда ведёт проход из площади Старейшин. За воротами стоят три зиккурата, в которых Плеть прячет своих защитников и не даёт живым пройти к площади Бойни. Среди горящих улиц и осаждённых домов нежить охраняет путь к Барону Ривендару, а каждый поверженный жрец и разрушенный кристалл приближает открытие следующего прохода.",
+      "sources": [
+        "https://warcraft.wiki.gg/wiki/Gauntlet",
+        "https://warcraft.wiki.gg/wiki/Stratholme_Service_Entrance"
+      ],
+      "notes": "UiMapID 318 — Stratholme: The Gauntlet; отдельная подзона сервисного входа в WotLK 3.3.5a."
     }
   ]
 }

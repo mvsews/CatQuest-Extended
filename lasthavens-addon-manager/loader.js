@@ -32,14 +32,24 @@
       player = typeof payload.player === "string" ? payload.player : "",
       readinessFont = payload.readinessFont || null,
       sharedVoice = {runId:payload.runId || "",extensionVersion:payload.extensionVersion || "",
+        voiceLocale:payload.voiceLocale || "ruRU",
+        layout:payload.browserLayout || {},theme:payload.browserTheme || "gold",
+        volume: typeof payload.browserVoiceVolume === "number" && Number.isFinite(payload.browserVoiceVolume)
+          ? Math.max(0,Math.min(1,payload.browserVoiceVolume)) : 1,
         addonVersion:payload.addonVersion || "",
+        pvpEnabled: payload.pvpEnabled === true,
+        pvpFileMode: payload.pvpFileMode === true,
+        pvpTransport: payload.pvpTransport || "file",
+        pvpResponseEnabled: payload.pvpResponseEnabled !== false,
+        pvpFont: payload.pvpFont || null,
         autoRetry: payload.remoteAutoRetry === true,
         ...(globalThis.crossOriginIsolated && typeof SharedArrayBuffer === "function"
-        ? {header:new SharedArrayBuffer(513 * 4 * 4),audio:new SharedArrayBuffer(4 * 2 * 1024 * 1024),lanes:4,laneBytes:2 * 1024 * 1024}
+        ? {header:new SharedArrayBuffer(513 * 4 * 4),audio:new SharedArrayBuffer(4 * 2 * 1024 * 1024),lanes:4,laneBytes:2 * 1024 * 1024,
+          pvpHeader:new SharedArrayBuffer(8 * 2 * 4),pvpData:new SharedArrayBuffer(8 * 16384)}
         : {})},
       // Server voice tracks are virtual files too: mask stale cached copies.
       masked = folders.concat(
-        Object.keys(remoteTracks).length || remoteDemand || remoteBooks.length || remoteGossip
+        Object.keys(remoteTracks).length || remoteDemand || remoteBooks.length || remoteGossip || payload.pvpEnabled === true
           ? ["CatQuest335_ServerVoices"]
           : [],
       );

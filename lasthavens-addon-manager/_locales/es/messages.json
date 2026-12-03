@@ -62,6 +62,12 @@
   "exportZip": {
     "message": "Exportar ZIP"
   },
+  "addonCheckUpdate": {
+    "message": "Comprobar versión"
+  },
+  "addonUpdateAvailable": {
+    "message": "Actualizar a {version}"
+  },
   "remove": {
     "message": "Eliminar"
   },
@@ -223,6 +229,9 @@
   },
   "updatesExtension": {
     "message": "Versión de la extensión del canal seleccionado disponible: {version} (tienes {current})."
+  },
+  "updatesExtensionBeta": {
+    "message": "Hay una nueva versión de prueba de la extensión: {version} (tienes {current})."
   },
   "updatesHowTo": {
     "message": "Descarga el archivo, descomprímelo sobre la carpeta de la extensión (reemplazando archivos) y pulsa «Reiniciar extensión»."

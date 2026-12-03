@@ -29,7 +29,7 @@
 | `docs/places/STATUS.md` | Сводка по зонам: сколько озвучено, написано и осталось. Приоритеты. |
 | `docs/places/places.csv` | Все места построчно: `zone`, `subzone` (русские названия как в клиенте), `zone_en`, `subzone_en`, `area_id`, `status` (`voiced`, `written`, `todo`), `text`. |
 | `docs/places/zones/*.json` | **Сюда пишутся новые тексты**, один файл на зону. Пример: `zangarmarsh.json`. |
-| `docs/places/instances.json` | Планируемый реестр подземелий и рейдов: `map_id`, русское имя, тип, текст и статус. |
+| `docs/places/instances.json` | Реестр подземелий и рейдов: `map_id`, русское имя, тип, текст и источники. При входе трек выбирается по стабильной карте инстанса. |
 | `docs/places/source/AreaTable-*.csv` | Таблица зон (wago.tools, WotLK Classic): ID, русские и английские названия. |
 | `docs/places/voice-samples/` | Локальные образцы голосов рассказчика; оригинальный образец не публикуется. |
 | `tools/build_places_status.py` | Пересобирает `places.csv` и `STATUS.md` и проверяет новые тексты. |

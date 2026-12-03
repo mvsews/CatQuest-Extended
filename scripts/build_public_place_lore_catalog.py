@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from collections import OrderedDict, defaultdict
 from datetime import date
@@ -22,21 +23,47 @@ ZONE_DIR = ROOT / "docs" / "places" / "zones"
 INSTANCES_JSON = ROOT / "docs" / "places" / "instances.json"
 OUT_JSON = ROOT / "docs" / "places" / "lore-catalog.json"
 OUT_MD = ROOT / "docs" / "places" / "lore-catalog.ru.md"
+VOICED_MANIFEST = ROOT / "docs" / "places" / "voiced.json"
+VOICE_DIR = ROOT / "packs" / "places"
 
 
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_curated_places() -> dict[tuple[int, int], dict]:
-    curated: dict[tuple[int, int], dict] = {}
+def load_voice_manifest() -> dict:
+    """Return only tracks whose manifest entry points to a local audio file."""
+    if not VOICED_MANIFEST.is_file():
+        return {}
+    raw = read_json(VOICED_MANIFEST)
+    ready = {}
+    for digest, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        audio = str(entry.get("audio") or "")
+        if audio and (VOICE_DIR / audio).is_file():
+            ready[str(digest)] = entry
+    return ready
+
+
+def voice_ready(text: str, manifest: dict) -> bool:
+    digest = hashlib.md5(" ".join(text.split()).encode("utf-8")).hexdigest()[:8]
+    return digest in manifest
+
+
+def load_curated_places() -> list[dict]:
+    curated: list[dict] = []
     for path in sorted(ZONE_DIR.glob("*.json")):
         data = read_json(path)
         for place in data.get("places", []):
             area_id = int(place.get("area_id") or 0)
-            if not area_id:
-                continue
-            curated[(int(data.get("zone_id") or 0), area_id)] = {
+            curated.append({
+                "zone_id": int(data.get("zone_id") or 0),
+                "zone": str(data.get("zone") or ""),
+                "zone_en": str(data.get("zone_en") or ""),
+                "area_id": area_id,
+                "subzone": str(place.get("subzone") or ""),
+                "subzone_en": str(place.get("subzone_en") or ""),
                 "text": str(place.get("text") or "").strip(),
                 "sources": list(place.get("sources") or []),
                 "notes": str(place.get("notes") or "").strip(),
@@ -44,20 +71,30 @@ def load_curated_places() -> dict[tuple[int, int], dict]:
                 "content_scope": data.get("content_scope", ""),
                 "content_events": list(data.get("content_events") or []),
                 "source_file": str(path.relative_to(ROOT)).replace("\\", "/"),
-            }
+            })
     return curated
 
 
 def load_rows() -> list[dict]:
     curated = load_curated_places()
+    manifest = load_voice_manifest()
     rows: list[dict] = []
+    source_keys: set[tuple[int, str, int, str]] = set()
     with PLACES_CSV.open(encoding="utf-8-sig", newline="") as handle:
         for raw in csv.DictReader(handle):
             zone_id = int(raw.get("zone_id") or 0)
             area_id = int(raw.get("area_id") or 0)
-            extra = curated.get((zone_id, area_id), {})
+            subzone = raw.get("subzone", "")
+            key = (zone_id, raw.get("zone", ""), area_id, subzone)
+            source_keys.add(key)
+            extra = next((item for item in curated if (
+                item["zone_id"], item["zone"], item["area_id"], item["subzone"]
+            ) == key), {})
             text = str(raw.get("text") or "").strip() or extra.get("text", "")
             status = str(raw.get("status") or "todo").strip() or "todo"
+            ready = voice_ready(text, manifest) if text else False
+            if ready:
+                status = "voiced"
             if status == "voiced" and not text:
                 status = "todo"
             rows.append(
@@ -67,7 +104,7 @@ def load_rows() -> list[dict]:
                     "zone": raw.get("zone", ""),
                     "zone_en": raw.get("zone_en", ""),
                     "area_id": area_id,
-                    "subzone": raw.get("subzone", ""),
+                    "subzone": subzone,
                     "subzone_en": raw.get("subzone_en", ""),
                     "scope": "zone" if raw.get("subzone") == "_zone" else "subzone",
                     "text_status": {
@@ -75,7 +112,7 @@ def load_rows() -> list[dict]:
                         "written": "draft",
                         "todo": "missing",
                     }.get(status, "missing"),
-                    "voice_status": "ready" if status == "voiced" else "not_ready",
+                    "voice_status": "ready" if ready or status == "voiced" else "not_ready",
                     "text": text,
                     "sources": extra.get("sources", []),
                     "notes": extra.get("notes", ""),
@@ -85,6 +122,36 @@ def load_rows() -> list[dict]:
                     "source_file": extra.get("source_file", "docs/places/places.csv"),
                 }
             )
+    # Curated JSON is also allowed to contain newly researched places before
+    # the broad AreaTable CSV is regenerated. Keep those records public rather
+    # than dropping their reviewed text from the catalogue.
+    for extra in curated:
+        key = (extra["zone_id"], extra["zone"], extra["area_id"], extra["subzone"])
+        if key in source_keys or not extra["subzone"]:
+            continue
+        if not extra["text"]:
+            continue
+        ready = voice_ready(extra["text"], manifest)
+        rows.append({
+            "continent": "",
+            "zone_id": extra["zone_id"],
+            "zone": extra["zone"],
+            "zone_en": extra["zone_en"],
+            "area_id": extra["area_id"],
+            "subzone": extra["subzone"],
+            "subzone_en": extra["subzone_en"],
+            "scope": "zone" if extra["subzone"] == "_zone" else "subzone",
+            "text_status": "published" if ready else "draft",
+            "voice_status": "ready" if ready else "not_ready",
+            "text": extra["text"],
+            "sources": extra["sources"],
+            "notes": extra["notes"],
+            "content_version": extra["content_version"],
+            "content_scope": extra["content_scope"],
+            "content_events": extra["content_events"],
+            "source_file": extra["source_file"],
+            "catalog_only": True,
+        })
     return sorted(rows, key=lambda row: (row["continent"], row["zone"], row["subzone"] != "_zone", row["subzone"], row["area_id"]))
 
 

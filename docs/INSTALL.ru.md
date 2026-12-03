@@ -58,10 +58,11 @@ CatQuest-Client.cmd companion --wow-dir "C:\Games\World of Warcraft\_retail_"
 1. Установите [Lasthavens Windows Desktop](https://lasthavens.com/guides/windows-desktop-app).
 2. Скачайте готовый [CatQuest Hybrid для Windows](https://quester.mvse.ws/downloads/CatQuest-Hybrid-Windows.zip), распакуйте архив и запустите `CatQuest-Hybrid.exe`.
    Python и `pip` не нужны: они уже встроены в exe.
-3. Утилита сама найдёт `Lasthavens.exe`,
-   установит `CatQuest` и `CatQuestCompanion` в
-   `%APPDATA%\Lasthavens\AddOns`, а затем будет проверять обновления аддона.
-4. После установки или обновления выполните в Lasthavens `AddOns` → `Reload game`.
+3. Утилита сама найдёт `Lasthavens.exe`, установит `CatQuest`, `PvPMeter` и
+   нативные файлы моста в `%APPDATA%\Lasthavens\AddOns`, а затем будет
+   проверять обновления аддонов.
+4. После обновления Hybrid сам перезапустит Lasthavens, чтобы новые аддоны
+   загрузились. Для ручного режима используйте ключ `--no-auto-restart`.
 
 Для Desktop-браузерное расширение Lasthavens не требуется.
 

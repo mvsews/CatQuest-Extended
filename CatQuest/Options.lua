@@ -228,7 +228,12 @@ local uiLanguage = AddDropDown("CatQuest335UILanguageDropDown", L.OPT_UI_LANGUAG
     function(value) ns.SetUILanguage(value) end)
 
 local lore = Header(L.OPT_SECTION_BOOKS, uiLanguage, 0, -8)
-local places = AddCheck("places", L.OPT_PLACES, lore)
+local places = AddCheck("places", L.OPT_PLACES, lore, function(on)
+    if not on and ns.DropPlaceItems then
+        ns.DropPlaceItems()
+    end
+    if ns.AnnounceSettings then ns.AnnounceSettings() end
+end)
 local dungeonMaster = AddCheck("dungeonMaster", L.OPT_DUNGEON_MASTER, places, function()
     if ns.DungeonSettingsChanged then ns.DungeonSettingsChanged() end
 end)
@@ -290,13 +295,15 @@ end)
 
 local sound = Header(L.OPT_SECTION_SOUND, reset, 0, -10)
 local channels = {
+    { value = "Auto", text = L.OPT_CHANNEL_AUTO },
+    { value = "Browser", text = "Браузер / Browser (online, experimental)" },
     { value = "SFX", text = L.OPT_CHANNEL_SFX },
     { value = "Music", text = L.OPT_CHANNEL_MUSIC },
     { value = "Master", text = L.OPT_CHANNEL_MASTER },
     { value = "Ambience", text = L.OPT_CHANNEL_AMBIENCE },
 }
 local channel = AddDropDown("CatQuest335ChannelDropDown", L.OPT_CHANNEL, sound, channels,
-    function() return ns.db.volumeChannel or "Music" end,
+    function() return ns.db.volumeChannel or "Auto" end,
     function(value)
         if ns.Stop then ns.Stop(true) end
         ns.db.volumeChannel = value

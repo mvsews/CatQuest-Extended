@@ -8,6 +8,8 @@ $specPath = Join-Path $buildRoot 'spec'
 $stagePath = Join-Path $buildRoot 'CatQuest-Hybrid-Windows'
 $exePath = Join-Path $root 'dist\CatQuest-Hybrid.exe'
 $zipPath = Join-Path $root 'dist\CatQuest-Hybrid-Windows.zip'
+$companionData = "$(Join-Path $root 'client\companion_addon');companion_addon"
+$nativeFontData = "$(Join-Path $root 'client\native_assets');native_assets"
 
 & $python -m pip install -r (Join-Path $root 'client\requirements.txt') pyinstaller
 if ($LASTEXITCODE -ne 0) { throw 'Could not install the standalone build dependencies.' }
@@ -21,6 +23,8 @@ New-Item -ItemType Directory -Force -Path $buildRoot, $workPath, $specPath, $sta
     --console `
     --name CatQuest-Hybrid `
     --paths (Join-Path $root 'client') `
+    --add-data $companionData `
+    --add-data $nativeFontData `
     --hidden-import mss `
     --hidden-import pygame `
     --distpath (Join-Path $root 'dist') `

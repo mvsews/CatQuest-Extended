@@ -65,11 +65,16 @@ globalThis.LHInstallOverlay = function (
     AUDIO_CACHE_BYTES = 8 * 1024 * 1024,
     READY_CACHE_BYTES = 8 * 1024 * 1024,
     BRIDGE_TIMEOUT_MS = 100000;
+  const voiceLocale = VOICE_LOCALES.includes(sharedVoice?.voiceLocale)
+    ? sharedVoice.voiceLocale : "ruRU";
   const voiceEnabled = Object.keys(remoteTracks || {}).length > 0 || !!remoteDemand ||
     (Array.isArray(remoteBooks) && remoteBooks.length > 0) || !!remoteGossip;
+  const pvpEnabled = sharedVoice?.pvpEnabled === true;
+  const pvpFileMode = sharedVoice?.pvpFileMode === true || sharedVoice?.pvpTransport === "file";
+  const pvpResponseEnabled = sharedVoice?.pvpResponseEnabled !== false;
   const AUTO_RETRY = sharedVoice?.autoRetry === true;
   // With every addon disabled this must be an exact native-game launch.
-  if (paths.length === 0 && !voiceEnabled) {
+  if (paths.length === 0 && !voiceEnabled && !pvpEnabled) {
     // The loader's bootstrap worker has a blob: URL, so native relative XHR
     // URLs still need resolving even when no addon overlay is installed.
     if (!pageContext) {
@@ -95,6 +100,12 @@ globalThis.LHInstallOverlay = function (
   const GOSSIP_AUDIO_SLOTS = 255;
   const GOSSIP_MARKER_SLOTS = 16;
   const READY_SIGNAL_SLOTS = 512;
+  // PvPMeter receives its signed server reply through the same live channel
+  // as CatQuest. Never reuse a response path within a page session: the
+  // native client caches successful font loads as well as missing files.
+  const PVP_CHANNELS = 256;
+  const PVP_ALIASES = 16;
+  const PVP_CHUNKS = 256;
   const PREFETCH_NIBBLES = 22; // largest frame: kind + length + 8 bytes + checksum
   const GOSSIP_MARKER_NIBBLES = 144;
   const gossipNibbles = new Map(), gossipParts = new Map(), gossipTexts = new Map(), gossipHeardKeys = new Map();
@@ -126,7 +137,263 @@ globalThis.LHInstallOverlay = function (
     "finished (duration timer)", "stopped", "skipped", "timeout", "error", "queued",
     "font-ready (client confirmed)", "font-missing (client)", "play-call", "play-failed", "packet", "preload"];
   traceStages[33] = "font-waiting (client)";
-  const CLIENT_TRACE_STAGES = 33;
+  const CLIENT_TRACE_STAGES = 35;
+  let browserPlayer = null, browserUrl = null, browserSlot = null;
+  const browserQueue = [];
+  const originalAudio = new Map();
+  let browserPanel = null, browserVolume = typeof sharedVoice?.volume === "number" && Number.isFinite(sharedVoice.volume)
+    ? Math.max(0,Math.min(1,sharedVoice.volume)) : 1;
+  let browserPlayerPosition = sharedVoice?.playerPosition && Number.isFinite(Number(sharedVoice.playerPosition.left))
+    && Number.isFinite(Number(sharedVoice.playerPosition.top))
+    ? { left: Number(sharedVoice.playerPosition.left), top: Number(sharedVoice.playerPosition.top) } : null;
+  let browserLayout = sharedVoice?.layout || {}, browserTheme = sharedVoice?.theme || "gold";
+  const applyBrowserLayout = () => {
+    if (!browserPanel) return;
+    const scale = Math.max(.6,Math.min(1.5,Number(browserLayout.scale)||1));
+    const anchor = name => [String(name).includes("LEFT")?0:String(name).includes("RIGHT")?1:.5,
+      String(name).includes("TOP")?0:String(name).includes("BOTTOM")?1:.5];
+    const saved = browserLayout.headPosition || {point:"CENTER",relativePoint:"CENTER",x:0,y:-180};
+    const point=anchor(saved.point), relative=anchor(saved.relativePoint);
+    const rect = document.querySelector("canvas")?.getBoundingClientRect() || {left:0,top:0,width:innerWidth,height:innerHeight};
+    const x=rect.left+rect.width*relative[0]+(Number(saved.x)||0)*scale;
+    const y=rect.top+rect.height*relative[1]-(Number(saved.y)||0)*scale;
+    const width=browserPanel.offsetWidth*scale,height=browserPanel.offsetHeight*scale;
+    const left = browserPlayerPosition && Number.isFinite(browserPlayerPosition.left)
+      ? browserPlayerPosition.left : x-width*point[0];
+    const top = browserPlayerPosition && Number.isFinite(browserPlayerPosition.top)
+      ? browserPlayerPosition.top : y-height*point[1];
+    browserPanel.style.left=`${Math.max(8,Math.min(innerWidth-width-8,left))}px`;
+    browserPanel.style.top=`${Math.max(8,Math.min(innerHeight-height-8,top))}px`;
+    browserPanel.style.right="auto";browserPanel.style.bottom="auto";
+    browserPanel.style.transformOrigin="top left";browserPanel.style.transform=`scale(${scale})`;
+    const accent=({gold:"#dfc58e",slate:"#a6ccdf",violet:"#c3a7ed"})[browserTheme] || "#dfc58e";
+    browserPanel.style.borderColor=accent;
+    browserPanel.style.setProperty("--cq-accent",accent);
+    for (const input of browserPanel.querySelectorAll('input')) input.style.accentColor=accent;
+  };
+  if (pageContext) {
+    window.addEventListener("resize",applyBrowserLayout);
+    window.addEventListener("message",event=>{
+      if(event.source!==window || event.origin!==location.origin || event.data?.channel!==CHANNEL || event.data.kind!=="browser-layout") return;
+      const settings=event.data.settings;
+      if(!settings || typeof settings!=="object") return;
+      browserLayout={...browserLayout,...settings};applyBrowserLayout();
+    });
+  }
+  const browserNext = () => {
+    if (browserPlayer || !browserQueue.length) return;
+    const next = browserQueue.shift();
+    browserCommands.delete(`play:${next}`);
+    browserControl(next,34);
+  };
+  const browserCommands = new Set();
+  const browserControl = (slot, stage) => {
+    if (!pageContext) { post({kind:"browser-audio",slot,stage}); return; }
+    if (stage === 35) {
+      browserCommands.add(`stop:${slot}`);
+      const queued = browserQueue.indexOf(slot);
+      if (queued >= 0) {
+        // Lua may already have advanced its timer while HTML Audio is
+        // paused or waiting for a user gesture. Stop its queued request
+        // together with the older audible recording.
+        for (const pendingSlot of browserQueue) browserCommands.add(`stop:${pendingSlot}`);
+        browserQueue.length = 0;
+        if (browserSlot !== null) browserControl(browserSlot,35);
+        return;
+      }
+      if (browserSlot !== slot) return;
+      browserVolume = browserPlayer?.volume ?? browserVolume;
+      browserPlayer?.pause();
+      if (browserPlayer) {
+        browserPlayer.onended = null; browserPlayer.onerror = null;
+        browserPlayer.removeAttribute?.("src");
+        browserPlayer.load?.();
+        browserPlayer.remove?.();
+      }
+      if (browserUrl) URL.revokeObjectURL(browserUrl);
+      browserPlayer = null; browserUrl = null; browserSlot = null;
+      probe({type:"browser-stopped",slot});
+      if (browserPanel) browserPanel.hidden = true;
+      browserNext();
+      return;
+    }
+    if (stage !== 34 || browserCommands.has(`play:${slot}`) || browserCommands.has(`stop:${slot}`)) return;
+    browserCommands.add(`play:${slot}`);
+    if (browserPlayer) {
+      browserQueue.push(slot);
+      probe({type:"browser-queued",slot});
+      return;
+    }
+    const bytes = originalAudio.get(readySignalKeys.get(slot)) || readySignals.get(slot) || readShared(slot);
+    if (!bytes || typeof Audio !== "function") {
+      probe({type:"browser-error",slot,error:"Audio unavailable or track evicted"}); return;
+    }
+    browserPlayer?.pause();
+    if (browserUrl) URL.revokeObjectURL(browserUrl);
+    browserUrl = URL.createObjectURL(new Blob([bytes],{type:"audio/ogg"}));
+    const player = new Audio(browserUrl);
+    browserPlayer = player; browserSlot = slot;
+    player.loop = false;
+    player.volume = browserVolume;
+    player.onvolumechange = () => { browserVolume = player.volume; };
+    if (typeof document !== "undefined" && document.body) {
+      if (!browserPanel) {
+        browserPanel = document.createElement("div");
+        browserPanel.style.cssText = "position:fixed;bottom:100px;right:20px;z-index:2147483647;box-sizing:border-box;background:linear-gradient(145deg,#2b302ff7,#0d1417f8 72%);color:#e9e1cf;padding:13px 14px 12px;border:1px solid #806a3e;border-radius:13px;width:340px;max-width:calc(100vw - 24px);box-shadow:0 14px 42px #000b,inset 0 1px #e9cc8628,0 0 0 1px #0005;font:12px/1.4 system-ui,sans-serif;color-scheme:dark;backdrop-filter:blur(8px)";
+        browserPanel.setAttribute("role","region");
+        browserPanel.setAttribute("aria-label","CatQuest audio player");
+        for (const event of ["keydown","keyup","mousedown","mouseup","click","pointerdown","pointerup"])
+          browserPanel.addEventListener(event,e=>e.stopPropagation());
+        document.body.append(browserPanel);
+      }
+      browserPanel.replaceChildren(); browserPanel.hidden = false;
+      browserPanel.dataset.catquestAudio = "true";
+      const label = document.createElement("div");
+      const meta = traceMeta.get(slot);
+      const title = meta?.quest ? `CatQuest · квест ${meta.quest}` : "CatQuest · повествование";
+      label.textContent = title;
+      label.style.cssText = "color:#f2d48a;font-weight:700;font-size:13px;line-height:1.25;margin:0;letter-spacing:.15px;cursor:move;user-select:none;touch-action:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+      label.title = "Перетащите, чтобы переместить плеер; двойной клик — вернуть по умолчанию";
+      label.setAttribute("aria-live","polite");
+      label.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        event.preventDefault(); event.stopPropagation();
+        const box = browserPanel.getBoundingClientRect();
+        const dx = event.clientX - box.left, dy = event.clientY - box.top;
+        label.setPointerCapture?.(event.pointerId);
+        const move = e => {
+          e.preventDefault(); e.stopPropagation();
+          browserPlayerPosition = { left: Math.round(e.clientX - dx), top: Math.round(e.clientY - dy) };
+          applyBrowserLayout();
+        };
+        const up = e => {
+          e.stopPropagation();
+          label.removeEventListener("pointermove", move);
+          label.removeEventListener("pointerup", up);
+          label.removeEventListener("pointercancel", up);
+          post({ kind: "browser-player-position", position: browserPlayerPosition });
+        };
+        label.addEventListener("pointermove", move);
+        label.addEventListener("pointerup", up);
+        label.addEventListener("pointercancel", up);
+      });
+      label.addEventListener("dblclick", event => {
+        event.preventDefault(); event.stopPropagation();
+        browserPlayerPosition = null;
+        applyBrowserLayout();
+        post({ kind: "browser-player-position", position: null });
+      });
+      const playerHint = document.createElement("div");
+      playerHint.textContent = "Браузерный плеер · тяните за заголовок";
+      playerHint.style.cssText = "margin-top:3px;color:#9da49b;font-size:10px;letter-spacing:.15px;pointer-events:none";
+      const titleWrap = document.createElement("div");
+      titleWrap.style.cssText = "display:flex;flex-direction:column;min-width:0;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #ffffff14";
+      titleWrap.append(label,playerHint);
+      player.controls = false;
+      player.hidden = true;
+      browserPanel.append(titleWrap,player);
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:2px";
+      const button = (text,description) => {
+        const node = document.createElement("button");
+        node.type = "button"; node.textContent = text; node.title = description;
+        node.setAttribute("aria-label",description);
+        node.style.cssText = "appearance:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(#ffffff12,#ffffff05);border:1px solid #dbc28d42;border-radius:8px;color:#e9ddc2;height:34px;min-width:36px;padding:0 10px;font:14px system-ui;touch-action:manipulation;transition:background .12s,border-color .12s,transform .12s";
+        node.onmouseenter = () => { node.style.background = "#d9b56d22"; };
+        node.onmouseleave = () => { node.style.background = "#ffffff08"; };
+        return node;
+      };
+      // Small local vector controls match the site's outlined icon style.
+      const icon = type => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+        svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("width","18");svg.setAttribute("height","18");
+        svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.8");
+        svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");
+        const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+        path.setAttribute("d",type==="pause"?"M9 5v14M15 5v14":type==="stop"?"M6 6h12v12H6z":"m8 5 11 7-11 7z");
+        svg.append(path);return svg;
+      };
+      const toggle = button("▶","Воспроизвести / пауза");
+      toggle.replaceChildren(icon("play"));
+      toggle.style.background = "#a88948"; toggle.style.color = "#12191c";
+      toggle.onclick = () => {
+        if (!player.paused) player.pause();
+        else player.play().catch(error => { label.textContent = "Не удалось запустить · нажмите ▶"; probe({type:"browser-error",slot,error:String(error)}); });
+      };
+      const time = document.createElement("span");
+      time.style.cssText = "margin-left:auto;color:#aaa897;font:11px ui-monospace,monospace;font-variant-numeric:tabular-nums";
+      time.textContent = "0:00 / —";
+      const seek = document.createElement("input");
+      seek.type = "range"; seek.min = "0"; seek.max = "100"; seek.step = "0.1"; seek.value = "0"; seek.disabled = true;
+      seek.setAttribute("aria-label","Позиция воспроизведения");
+      seek.style.cssText = "display:block;width:100%;margin:11px 0 10px;accent-color:#d4b978;cursor:pointer;height:14px";
+      seek.oninput = () => { if (Number.isFinite(player.duration) && player.duration > 0) player.currentTime = +seek.value*player.duration/100; };
+      const clock = seconds => { seconds = Math.max(0,Math.floor(seconds || 0)); return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`; };
+      const update = () => {
+        const duration = Number.isFinite(player.duration) ? player.duration : 0;
+        seek.disabled = duration <= 0;
+        seek.value = duration ? String(100*player.currentTime/duration) : "0";
+        time.textContent = `${clock(player.currentTime)} / ${duration ? clock(duration) : "—"}`;
+      };
+      player.ontimeupdate = update; player.onloadedmetadata = update;
+      player.addEventListener("play",()=>{toggle.replaceChildren(icon("pause"));toggle.setAttribute("aria-label","Пауза");});
+      player.addEventListener("pause",()=>{toggle.replaceChildren(icon("play"));toggle.setAttribute("aria-label","Воспроизвести");});
+      const volumeRow = document.createElement("label");
+      volumeRow.style.cssText = "display:flex;align-items:center;gap:10px;color:#a5a797;font-size:10px;letter-spacing:.4px";
+      volumeRow.textContent = "ГРОМКОСТЬ";
+      const volume = document.createElement("input");
+      volume.type="range";volume.min="0";volume.max="1";volume.step="0.01";volume.value=String(browserVolume);
+      volume.setAttribute("aria-label","Громкость озвучки");
+      volume.style.cssText="flex:1;min-width:0;accent-color:#b6a278;height:12px;cursor:pointer";
+      volume.oninput=()=>{player.volume=+volume.value;browserVolume=player.volume;};
+      volume.onchange=()=>{post({kind:"browser-volume",volume:player.volume});};
+      volumeRow.append(volume);
+      const stop = document.createElement("button");
+      stop.textContent = "■ Стоп";
+      stop.replaceChildren(icon("stop"));stop.title="Остановить озвучку";stop.setAttribute("aria-label","Остановить озвучку");
+      stop.type="button";
+      stop.style.cssText = button("","").style.cssText;
+      stop.onclick = () => {
+        for (const pendingSlot of browserQueue) browserCommands.add(`stop:${pendingSlot}`);
+        browserQueue.length = 0;
+        browserControl(slot,35);
+      };
+      row.append(toggle,stop,time);
+      browserPanel.append(row,seek,volumeRow);
+      const theme=document.createElement("select");
+      theme.setAttribute("aria-label","Оформление плеера");
+      theme.style.cssText="margin-top:10px;background:#171d22;color:#c5bcaa;border:1px solid #ffffff22;border-radius:7px;padding:5px 7px;font:10px system-ui;width:100%;cursor:pointer";
+      for(const [value,text] of [["gold","Золото · CatQuest"],["slate","Сталь · прохладный"],["violet","Аркана · фиолетовый"]]){
+        const option=document.createElement("option");option.value=value;option.textContent=text;theme.append(option);
+      }
+      theme.value=browserTheme;
+      theme.onchange=()=>{browserTheme=theme.value;applyBrowserLayout();post({kind:"browser-theme",theme:browserTheme});};
+      browserPanel.append(theme);
+      applyBrowserLayout();
+      const style=document.createElement("style");
+      style.textContent='[data-catquest-audio] button:focus-visible,[data-catquest-audio] input:focus-visible{outline:2px solid #ffe4a3;outline-offset:3px}[data-catquest-audio] button:active{transform:translateY(1px)}[data-catquest-audio] input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:#ffffff22}[data-catquest-audio] input[type=range]::-webkit-slider-thumb{margin-top:-5px}';
+      browserPanel.append(style);
+      player.onplay = () => { label.textContent = title; };
+    }
+    const diagnostic = type => {
+      if (browserPlayer === player) probeOnce(`browser|${slot}|${type}`,{type:`browser-${type}`,slot,
+        ms:Math.round((player.currentTime || 0)*1000)});
+    };
+    player.onwaiting = () => diagnostic("waiting");
+    player.onstalled = () => diagnostic("stalled");
+    player.onpause = () => diagnostic("paused");
+    player.onseeking = () => diagnostic("seeking");
+    player.onplaying = () => diagnostic("resumed");
+    player.onended = () => { if (browserPlayer === player) { probe({type:"browser-ended",slot}); browserControl(slot,35); } };
+    player.onerror = () => { if (browserPlayer === player) { probe({type:"browser-error",slot,error:"Audio decode/playback failed"}); browserControl(slot,35); } };
+    player.play().then(() => { if(browserPlayer === player) probe({type:"browser-playing",slot}); })
+      .catch(error => { if(browserPlayer === player) {
+        probe({type:"browser-error",slot,error:String(error)});
+        if (error?.name === "NotAllowedError" && browserPanel) {
+          browserPanel.firstChild.textContent = "Нажмите ▶ для запуска озвучки";
+        } else browserControl(slot,35);
+      } });
+  };
   const sharedHeader = sharedVoice?.header ? new Int32Array(sharedVoice.header) : null;
   const sharedBytes = sharedVoice?.audio ? new Uint8Array(sharedVoice.audio) : null;
   const sharedOwners = new Map();
@@ -211,6 +478,21 @@ globalThis.LHInstallOverlay = function (
       settings.headPosition = { point, relativePoint, x: Number(x), y: Number(y) };
     return Object.keys(settings).length ? settings : null;
   };
+  const unescapeSavedString = (value) => String(value || "")
+    .replace(/\\([\\"'nrt])/g, (_, code) => ({"n":"\n","r":"\r","t":"\t"}[code] || code));
+  const parsePvpSavedOutbox = (text) => {
+    const match = /(?:^|\n)PvPMeterOutbox\s*=\s*"((?:\\.|[^"\\])*)"/s.exec(String(text || ""));
+    if (!match) return null;
+    // PvPMeter owns the packet schema. The manager is deliberately a dumb
+    // channel: it extracts the escaped SavedVariables string and forwards it
+    // unchanged. Parsing/validation belongs to the addon protocol/backend.
+    const payload = unescapeSavedString(match[1]);
+    const fields = payload.split("\t");
+    if (fields.length < 20 || fields[0] !== "pvp2" ||
+        !/^\d{1,10}:\d{1,12}$/.test(fields[1]) || payload.length > 180000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(payload)) return null;
+    return { id: fields[1], payload };
+  };
   const probe = (event) => {
     try {
       const meta = event.slot && traceMeta.get(event.slot);
@@ -243,10 +525,22 @@ globalThis.LHInstallOverlay = function (
     probe({type:"bridge-reply",...waiting.meta,request:data.id,status:data.status,ok:data.ok});
     waiting.resolve(data);
   };
+  const updateWttSlot = () => {
+    const key='Interface/AddOns/WoWTransportTestSlot2/Inbox.lua';
+    if (!files[key]) return;
+    const text='WoWTransportTestRevision = "slot2-B"\n';
+    // Keep the declared size unchanged. Only a synthetic, dedicated slot.
+    if(new TextEncoder().encode(text).length!==files[key].size)return;
+    files[key]={...files[key],url:URL.createObjectURL(new Blob([text]))};
+  };
+  if(pageContext)window.addEventListener('wtt-slot-update',updateWttSlot);
   if (voiceChannel)
     voiceChannel.addEventListener("message", (event) => {
       const data = event.data;
+      if(data?.kind==='wtt-slot-update'&&data.revision==='B')updateWttSlot();
       onResponse(data);
+      if (data?.kind === "pvp-remote")
+        receivePvpRemote(data.profile, data.responseChannel, data.responseAlias, data.acknowledged, data.protocol);
       // Gossip text may be reconstructed in the page context while the
       // dedicated kind-10 prefetch marker is decoded by the worker. Keep the
       // text in both contexts and resume the waiting prefetch when it arrives.
@@ -264,6 +558,8 @@ globalThis.LHInstallOverlay = function (
   const pageReadySignals = new Map();
   if (pageContext && typeof BroadcastChannel === "function")
     new BroadcastChannel(CHANNEL).addEventListener("message", (event) => {
+      if (event.data?.kind === "browser-audio" && Number.isInteger(event.data.slot) && event.data.slot >= 1 && event.data.slot <= READY_SIGNAL_SLOTS)
+        browserControl(event.data.slot,event.data.stage);
       if (event.data?.kind === "prefetch-start" && Number.isInteger(event.data.slot) &&
           event.data.slot >= 1 && event.data.slot <= READY_SIGNAL_SLOTS && typeof event.data.path === "string") {
         const remote = remoteFor(event.data.path);
@@ -287,6 +583,8 @@ globalThis.LHInstallOverlay = function (
         pageReadySignals.set(event.data.slot, event.data.seconds);
         readySignalDurations.set(event.data.slot, event.data.seconds);
       }
+      if (event.data?.kind === "pvp-remote")
+        receivePvpRemote(event.data.profile, event.data.responseChannel, event.data.responseAlias, event.data.acknowledged, event.data.protocol);
     });
   if (pageContext)
     window.addEventListener("message", (event) => {
@@ -294,8 +592,20 @@ globalThis.LHInstallOverlay = function (
         event.source === window &&
         event.origin === location.origin &&
         event.data?.channel === CHANNEL
-      )
+      ) {
+        if (event.data.kind === "places-heard-update" && Array.isArray(event.data.heard)) {
+          const heard = event.data.heard
+            .filter((hash) => /^[0-9a-f]{8}$/.test(String(hash)))
+            .map(String)
+            .slice(-5000);
+          // Bridge.lua is evaluated once at addon load, but Books.lua reads
+          // this live global on each zone transition. Updating it here makes
+          // the character-scoped server result effective in the current tab.
+          globalThis.CatQuest335_BridgeHeard = heard;
+          return;
+        }
         onResponse(event.data);
+      }
     });
 
   const askBridge = (url, meta = {}) =>
@@ -323,6 +633,101 @@ globalThis.LHInstallOverlay = function (
   const readyFontEnabled = !!readyFontBytes && readyFontBytes.length === readinessFont?.bytes &&
     Array.isArray(readinessFont?.glyph_offsets) && readinessFont.glyph_offsets.length === 4;
   const waitingFontEnabled = readyFontEnabled && readinessFont.metrics_version === 2;
+  const pvpFontInfo = sharedVoice?.pvpFont;
+  const pvpFontBytes = pvpFontInfo?.body64 ? decode64(pvpFontInfo.body64) : null;
+  const pvpFontEnabled = pvpEnabled && pvpResponseEnabled && !pvpFileMode && pvpFontBytes?.length === pvpFontInfo?.bytes &&
+    pvpFontInfo?.alphabet?.length === 64 && pvpFontInfo?.glyph_offsets?.length === 64;
+  const pvpStates = new Map();
+  const pvpSharedHeader = sharedVoice?.pvpHeader ? new Int32Array(sharedVoice.pvpHeader) : null;
+  const pvpSharedBytes = sharedVoice?.pvpData ? new Uint8Array(sharedVoice.pvpData) : null;
+  const pvpStateFor = (channel) => {
+    if (pvpStates.has(channel)) return pvpStates.get(channel);
+    if (!pvpSharedHeader || !pvpSharedBytes) return null;
+    const lane = (channel - 1) % 8, offset = lane * 2;
+    if (Atomics.load(pvpSharedHeader, offset) !== channel) return null;
+    const length = Atomics.load(pvpSharedHeader, offset + 1);
+    if (length < 64 || length > 16384) return null;
+    const packet = new TextDecoder().decode(pvpSharedBytes.slice(lane * 16384, lane * 16384 + length));
+    if (Atomics.load(pvpSharedHeader, offset) !== channel) return null;
+    const state = {header:packet.slice(0,64),digits:packet.slice(64)};
+    pvpStates.set(channel,state);
+    while (pvpStates.size > 4) pvpStates.delete(pvpStates.keys().next().value);
+    return state;
+  };
+  const PVP_STATS = ["gear_score", "max_health", "lifetime_kills", "weekly_honor", "session_honor", "arena_wins", "arena_losses"];
+  const PVP_RANKS = ["gear_score", "lifetime_kills", "weekly_honor"];
+  const PVP_STRENGTH = ["server_percent", "level_percent", "server_total", "level_total", "level", "gear_score"];
+  const PVP_USAGE = ["server_users", "server_active_30d", "realm_users", "realm_active_30d",
+    "server_players", "server_active_players_30d", "realm_players", "realm_active_players_30d"];
+  const PVP_TOP_LIMIT = 25;
+  const pvpNumber = (object, key) => {
+    if (object?.[key] === null || object?.[key] === undefined) return "";
+    const value = Number(object?.[key]);
+    return Number.isInteger(value) && value >= 0 ? String(value) : "";
+  };
+  const pvpTextValue = (value) => {
+    // Preserve UTF-8: escaping all Cyrillic bytes triples the response size.
+    return String(value ?? "").replace(/[%|,;\x00-\x1f]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  };
+  const pvpTop = (rows) => (Array.isArray(rows) ? rows : []).slice(0, PVP_TOP_LIMIT).flatMap((row) => {
+    const rank = Number(row?.rank), value = Number(row?.value);
+    if (!Number.isInteger(rank) || rank < 1 || !Number.isInteger(value) || value < 0) return [];
+    return [`${rank},${pvpTextValue(row?.name || "unknown")},${value},${pvpTextValue(row?.faction || "")}`];
+  }).join(";");
+  const serializePvpProfile = (profile) => {
+    if (!profile || typeof profile !== "object") return "";
+    const stats = profile.stats && typeof profile.stats === "object" ? profile.stats : {};
+    const rank = profile.rank && typeof profile.rank === "object" ? profile.rank : {};
+    const usage = profile.usage && typeof profile.usage === "object" ? profile.usage : {};
+    const top = profile.top && typeof profile.top === "object" ? profile.top : {};
+    const lastSeen = Number(profile.last_seen);
+    return ["v1", pvpTextValue(profile.server), pvpTextValue(profile.realm), pvpTextValue(profile.name),
+      PVP_STATS.map((key) => pvpNumber(stats, key)).join(","),
+      PVP_RANKS.map((key) => pvpNumber(rank, key)).join(","),
+      PVP_USAGE.map((key) => pvpNumber(usage, key)).join(","),
+      pvpTop(top.gear_score), pvpTop(top.lifetime_kills), pvpTop(top.weekly_honor),
+      Number.isFinite(lastSeen) && lastSeen > 0 ? String(Math.floor(lastSeen)) : ""].join("|");
+  };
+  const receivePvpRemote = (profile, channel, alias, acknowledged = false, protocol = "v2") => {
+    if (!pvpFontEnabled || !profile || typeof profile !== "object") return;
+    const responseChannel = Number(channel), responseAlias = Number(alias);
+    if (!Number.isInteger(responseChannel) || responseChannel < 1 || responseChannel > PVP_CHANNELS ||
+        !Number.isInteger(responseAlias) || responseAlias < 1 || responseAlias > PVP_ALIASES) return;
+    // Immutable snapshots prevent mixed packets if another tab replies while
+    // Lua is reading the current response. A channel is never reused in Lua.
+    if (pvpStates.has(responseChannel)) return;
+    let text = serializePvpProfile(profile);
+    if (protocol === "v3" || protocol === "v4") {
+      const strength = PVP_STRENGTH.map(key => pvpNumber(profile.strength, key)).join(",");
+      const compared = profile.comparison;
+      const target = compared ? [pvpTextValue(compared.name), pvpTextValue(compared.realm),
+        ...PVP_STRENGTH.map(key => pvpNumber(compared.strength, key))].join(",") : "";
+      text += "|" + strength + "|" + target;
+    }
+    const bytes = new TextEncoder().encode(text + `|${acknowledged ? 1 : 0}`);
+    const maxBytes = Math.floor((PVP_CHUNKS - 1) * 64 / 3);
+    if (!bytes.length || bytes.length > maxBytes) return;
+    let checksum = 0, digits = "";
+    for (const byte of bytes) {
+      digits += String(byte).padStart(3, "0");
+      checksum = (checksum * 31 + byte) % 65521;
+    }
+    const header = String(responseChannel).padStart(4, "0") + String(bytes.length).padStart(4, "0") + String(checksum).padStart(5, "0");
+    pvpStates.set(responseChannel, { digits, header, length: bytes.length });
+    while (pvpStates.size > 4) pvpStates.delete(pvpStates.keys().next().value);
+    // The render worker can remain in a native synchronous loop and never
+    // dispatch a BroadcastChannel callback. The page writes shared memory;
+    // the worker reads it directly during SetFont, as CatQuest does for audio.
+    if (pageContext && pvpSharedHeader && pvpSharedBytes) {
+      const lane = (responseChannel - 1) % 8, offset = lane * 2;
+      const packet = new TextEncoder().encode(header.padEnd(64, "0") + digits);
+      Atomics.store(pvpSharedHeader, offset, 0);
+      pvpSharedBytes.set(packet, lane * 16384);
+      Atomics.store(pvpSharedHeader, offset + 1, packet.length);
+      Atomics.store(pvpSharedHeader, offset, responseChannel);
+    }
+  };
 
   // Strict path parser: only CatQuest server tracks, everything else passes.
   const remoteFor = (pathname) => {
@@ -391,17 +796,19 @@ globalThis.LHInstallOverlay = function (
     );
     if (book) {
       if (!/^https?:\/\//i.test(api)) return null;
+      const locale = VOICE_LOCALES.find((l) => l.toLowerCase() === String(book[1] || "ruRU").toLowerCase());
+      if (!locale) return null;
       const hash = book[2].toLowerCase(),
         variant = (book[3] || "").toLowerCase();
-      const url = `${api}/api/v1/book/${hash}?wait=${SERVER_WAIT_S}&client=${version}&locale=ruRU&variant=${variant || "x"}`;
+      const url = `${api}/api/v1/book/${hash}?wait=${SERVER_WAIT_S}&client=${version}&locale=${locale}&variant=${variant || "x"}`;
       return {
         key: url,
         url,
         hash,
         quest: 0,
         type: "BOOK",
-        locale: "ruRU",
-        size: declared.get(`book|${hash}|${variant}`) || 0,
+        locale,
+        size: declared.get(`book|${locale}|${hash}|${variant}`) || 0,
         placeholder: false,
         path: p,
         block: block
@@ -550,6 +957,9 @@ globalThis.LHInstallOverlay = function (
       }
       missedAt.delete(remote.key);
       retryAt.delete(remote.key);
+      originalAudio.delete(remote.key);
+      originalAudio.set(remote.key,bytes);
+      limitBytes(originalAudio,AUDIO_CACHE_BYTES);
       if (!AUTO_RETRY) manualRequested.delete(remote.key);
       return store(remote, bytes);
     })().finally(() => inflight.delete(remote.key));
@@ -563,9 +973,10 @@ globalThis.LHInstallOverlay = function (
     const suffix = type === "COMPLETE" ? "_t" : "";
     return remoteFor(`${REMOTE_FOLDER}/${locale}/Sounds/q/${quest}${suffix}.ogg`);
   };
-  const prefetchBookRemote = (hash, variant) => {
+  const prefetchBookRemote = (hash, variant, locale = voiceLocale) => {
     if (!/^[0-9a-f]{8}$/i.test(hash) || !["", "_m", "_f"].includes(variant)) return null;
-    return remoteFor(`${REMOTE_FOLDER}/ruRU/Sounds/b/${hash.toLowerCase()}${variant}.ogg`);
+    if (!VOICE_LOCALES.includes(locale)) return null;
+    return remoteFor(`${REMOTE_FOLDER}/${locale}/Sounds/b/${hash.toLowerCase()}${variant}.ogg`);
   };
   const prefetchTrack = (slot, remote, meta) => {
     traceMeta.set(slot, meta);
@@ -634,7 +1045,7 @@ globalThis.LHInstallOverlay = function (
   const prefetchVoice = (slot, quest, type, locale) =>
     prefetchTrack(slot, prefetchRemote(quest, type, locale), { quest, kind: type, locale });
   const prefetchBook = (slot, hash, variant) =>
-    prefetchTrack(slot, prefetchBookRemote(hash, variant), { quest: 0, kind: "BOOK", locale: "ruRU", hash });
+    prefetchTrack(slot, prefetchBookRemote(hash, variant), { quest: 0, kind: "BOOK", locale: voiceLocale, hash });
   const prefetchGossip = (slot, audioSlot) => {
     const path = `${REMOTE_FOLDER}/gossip/${audioSlot}.ogg`;
     const remote = remoteFor(path);
@@ -712,7 +1123,7 @@ globalThis.LHInstallOverlay = function (
   // only reads files it knows, and it needs their exact size.
   // Only the page constructs this large directory. Pthreads share its UTF-8
   // bytes rather than retaining hundreds of thousands of strings each.
-  const remoteLines = sharedManifest || !voiceEnabled
+  const remoteLines = sharedManifest || (!voiceEnabled && !pvpEnabled)
     ? {push(){},length:sharedManifest?.remoteCount || 0} : [];
   for (const [locale, tracks] of Object.entries(remoteTracks || {})) {
     if (!VOICE_LOCALES.includes(locale) || !Array.isArray(tracks)) continue;
@@ -727,13 +1138,13 @@ globalThis.LHInstallOverlay = function (
       );
     }
   }
-  // Book tracks (ruRU narrator) are ordinary files of the manifest too.
+  // Book and place tracks are ordinary files of the selected voice locale.
   for (const track of Array.isArray(remoteBooks) ? remoteBooks : []) {
     const [hash, variant, size] = Array.isArray(track) ? track : [];
     if (!/^[0-9a-f]{8}$/.test(hash) || !["", "m", "f"].includes(variant)) continue;
     if (!Number.isInteger(size) || size <= 0) continue;
-    declared.set(`book|${hash}|${variant}`, size);
-    remoteLines.push(`${size}\t${REMOTE_FOLDER}/ruRU/Sounds/b/${hash}${variant ? "_" + variant : ""}.ogg`);
+    declared.set(`book|${voiceLocale}|${hash}|${variant}`, size);
+    remoteLines.push(`${size}\t${REMOTE_FOLDER}/${voiceLocale}/Sounds/b/${hash}${variant ? "_" + variant : ""}.ogg`);
   }
   const bookCount = Array.isArray(remoteBooks) ? remoteBooks.length : 0;
 
@@ -787,6 +1198,15 @@ globalThis.LHInstallOverlay = function (
       }
     }
   }
+  // PvPMeter's live reply channel. The files are tiny virtual fonts whose
+  // four glyph advances carry decimal digits; their content is supplied by
+  // the BroadcastChannel after the signed /api/v1/pvp request completes.
+  if (pvpFontEnabled && !sharedManifest) {
+    for (let channel = 1; channel <= PVP_CHANNELS; channel++)
+      for (let position = 1; position <= PVP_CHUNKS; position++)
+        for (let alias = 1; alias <= (position === 1 ? PVP_ALIASES : 1); alias++)
+          remoteLines.push(`${pvpFontBytes.length}\t${REMOTE_FOLDER}/pvp2/${channel}/${position}/${alias}.ttf`);
+  }
   // Language markers: the addon "plays" lang/<locale>.ogg at login and on
   // /cq lang, which tells the extension its voice language (a 3.3.5 addon has
   // no other way to send data out). Each marker is a 0.2 s silent OGG.
@@ -814,14 +1234,22 @@ globalThis.LHInstallOverlay = function (
   const UI_LOCALES = ["ruRU", "enUS", "auto"];
   for (const ui of UI_LOCALES) remoteLines.push(`${SILENT_OGG.length}\t${REMOTE_FOLDER}/ui/${ui}.ogg`);
   // who/<slot>/<position>/<0-f>.ogg: who plays (realm, name, GUID), half a
-  // byte per file (CatQuest's SendBytes: the character, Lua errors). Three
-  // slots: the game reads a file once per page load, so each message takes
-  // the next one.
-  const WHO_SLOTS = 3, WHO_NIBBLES = 512;
-  for (let slot = 1; slot <= (sharedManifest || !voiceEnabled ? 0 : WHO_SLOTS); slot++)
+  // byte per file (CatQuest's SendBytes: character, Lua errors and PvPMeter
+  // reports). The game reads a file once per page load, so each message takes
+  // the next one. Manual PvPMeter uploads can span several batches.
+  const WHO_SLOTS = 8, WHO_NIBBLES = 512;
+  for (let slot = 1; slot <= (sharedManifest || (!voiceEnabled && !pvpEnabled) ? 0 : WHO_SLOTS); slot++)
     for (let pos = 0; pos < WHO_NIBBLES; pos++)
       for (let n = 0; n < 16; n++)
         remoteLines.push(`${SILENT_OGG.length}	${REMOTE_FOLDER}/who/${slot}/${pos}/${n.toString(16)}.ogg`);
+  // PvPMeter reports use a dedicated namespace. Keeping these files outside
+  // CatQuest's who pool prevents the game/browser file cache from reusing a
+  // character or error marker for a later PvP report.
+  const PVP_MARKER_SLOTS = 8, PVP_MARKER_NIBBLES = 512;
+  for (let slot = 1; slot <= (sharedManifest || !pvpEnabled || pvpFileMode ? 0 : PVP_MARKER_SLOTS); slot++)
+    for (let pos = 0; pos < PVP_MARKER_NIBBLES; pos++)
+      for (let n = 0; n < 16; n++)
+        remoteLines.push(`${SILENT_OGG.length}\t${REMOTE_FOLDER}/pvp-msg/${slot}/${pos}/${n.toString(16)}.ogg`);
   // gossip-msg/<slot>/<position>/<0-f>.ogg: free-form NPC greeting frames.
   // Separate slots keep the character/error marker pool independent.
   for (let slot = 1; slot <= (sharedManifest || !voiceEnabled ? 0 : GOSSIP_MARKER_SLOTS); slot++)
@@ -863,9 +1291,12 @@ globalThis.LHInstallOverlay = function (
       remoteLines.push(`${SILENT_OGG.length}\t${REMOTE_FOLDER}/trace/${slot}/${stage}.ogg`);
   const markerCount = (readyFontEnabled ? READY_SIGNAL_SLOTS * CLIENT_TRACE_STAGES : 0) +
     VOICE_LOCALES.length * 2 + 2 + UI_LOCALES.length + WHO_SLOTS * WHO_NIBBLES * 16 +
+    (pvpEnabled && !pvpFileMode ? PVP_MARKER_SLOTS * PVP_MARKER_NIBBLES * 16 : 0) +
     (GOSSIP_MARKER_SLOTS + CONTACT_SLOTS) * GOSSIP_MARKER_NIBBLES * 16 +
      (readyFontEnabled ? READY_SIGNAL_SLOTS * PREFETCH_NIBBLES * 16 : 0) +
-     (pollSize && readyFontEnabled ? POLL_SLOTS : 0) + 2 + readyFontLines + GOSSIP_AUDIO_SLOTS;
+     (pollSize && readyFontEnabled ? POLL_SLOTS : 0) +
+     (pvpFontEnabled ? PVP_CHANNELS * (PVP_CHUNKS + PVP_ALIASES - 1) : 0) +
+     2 + readyFontLines + GOSSIP_AUDIO_SLOTS;
 
 
   const waitingDemand = new Map(); // key -> remote, oldest first
@@ -930,31 +1361,68 @@ globalThis.LHInstallOverlay = function (
     m = /CatQuest335_ServerVoices\/ready\/poll\/(\d{1,4})\.ttf$/i.exec(decoded);
     return m && +m[1] > 0 && +m[1] <= POLL_SLOTS ? { poll: +m[1], block: blockInfo } : null;
   };
-  const readyFontForDuration = (seconds) => {
-    if (!readyFontEnabled || !Number.isFinite(seconds) || seconds < 0 || seconds >= 1000 ||
-        (seconds === 0 && !waitingFontEnabled)) return null;
-    const out = readyFontBytes.slice(), view = new DataView(out.buffer);
-    const digits = String(Math.ceil(seconds * 10)).padStart(4, "0");
-    readinessFont.glyph_offsets.forEach((at, i) => view.setUint16(at, (+digits[i] + 1) * readinessFont.units_per_em, false));
+  const pvpFor = (path) => {
+    let decoded;
+    try { decoded = decodeURIComponent(String(path)).replace(/\\/g, "/"); } catch { return null; }
+    const block = decoded.match(/\/(\d+)-(\d+)-(\d+)k\.bin$/i);
+    const blockInfo = block
+      ? { start: Number(block[2]) * Number(block[3]) * 1024, size: Number(block[3]) * 1024 }
+      : null;
+    if (block) decoded = decoded.slice(0, block.index);
+    const match = /CatQuest335_ServerVoices\/pvp2\/(\d{1,3})\/(\d{1,3})\/(\d{1,2})\.ttf$/i.exec(decoded);
+    if (!match) return null;
+    const channel = Number(match[1]), position = Number(match[2]), alias = Number(match[3]);
+    return channel >= 1 && channel <= PVP_CHANNELS && position >= 1 && position <= PVP_CHUNKS &&
+      alias >= 1 && alias <= (position === 1 ? PVP_ALIASES : 1) ? { pvp: true, channel, position, alias, block: blockInfo } : null;
+  };
+  const fontForDigits = (digits, info = readinessFont, template = readyFontBytes) => {
+    if (!template || !new RegExp(`^\\d{${info.glyph_offsets.length}}$`).test(String(digits))) return null;
+    const out = template.slice(), view = new DataView(out.buffer);
+    info.glyph_offsets.forEach((at, i) => view.setUint16(at, (Number(digits[i]) + 1) * info.units_per_em, false));
     const sum = (start, size) => {
       let result = 0;
       for (let at = start; at < start + size; at += 4) result = (result + view.getUint32(at, false)) >>> 0;
       return result;
     };
-    view.setUint32(readinessFont.hmtx_checksum_offset, sum(readinessFont.hmtx_offset, readinessFont.hmtx_length), false);
-    view.setUint32(readinessFont.head_adjustment_offset, 0, false);
-    view.setUint32(readinessFont.head_adjustment_offset, (0xb1b0afba - sum(0, out.length)) >>> 0, false);
+    view.setUint32(info.hmtx_checksum_offset, sum(info.hmtx_offset, info.hmtx_length), false);
+    view.setUint32(info.head_adjustment_offset, 0, false);
+    view.setUint32(info.head_adjustment_offset, (0xb1b0afba - sum(0, out.length)) >>> 0, false);
     return out;
+  };
+  const readyFontForDuration = (seconds) => {
+    if (!readyFontEnabled || !Number.isFinite(seconds) || seconds < 0 || seconds >= 1000 ||
+        (seconds === 0 && !waitingFontEnabled)) return null;
+    return fontForDigits(String(Math.ceil(seconds * 10)).padStart(4, "0"));
   };
   const readyFontFor = (audioBytes) => readyFontForDuration(oggSeconds(audioBytes));
   let waitingFontBytes;
   const waitingFont = () => waitingFontEnabled ? (waitingFontBytes ||= readyFontForDuration(0)) : null;
+  const pvpFontFor = (probeFile) => {
+    // The addon rotates aliases when a missing SetFont path may have been
+    // cached by the client. The response channel identifies the payload;
+    // every alias is deliberately allowed for that current channel.
+    const state = pvpStateFor(probeFile.channel);
+    if (!state) return null;
+    const position = probeFile.position;
+    const cached = state.fonts?.get(position);
+    if (cached) return cached;
+    const start = (position - 2) * 64;
+    if (position !== 1 && start >= state.digits.length) return null;
+    const digits = position === 1 ? state.header : state.digits.slice(start, start + 64);
+    const font = fontForDigits(digits.padEnd(64, "0"), pvpFontInfo, pvpFontBytes);
+    if (font) {
+      state.fonts ||= new Map();
+      state.fonts.set(position, font);
+      while (state.fonts.size > 8) state.fonts.delete(state.fonts.keys().next().value);
+    }
+    return font;
+  };
   // FreeType can open a font through libc/MEMFS rather than the game's MPQ
   // reader. Supply only our readiness namespace there, from the same local
   // audio acknowledgement; never route ordinary game files through this hook.
   function attachReadyFontFS() {
     const fs = globalThis.FS;
-    if (!readyFontEnabled || !fs || typeof fs.open !== "function" ||
+    if ((!readyFontEnabled && !pvpFontEnabled) || !fs || typeof fs.open !== "function" ||
         typeof fs.createDataFile !== "function" || typeof fs.mkdirTree !== "function") return false;
     if (fs.open.catquestReadyFont) return true;
     const nativeOpen = fs.open;
@@ -964,7 +1432,43 @@ globalThis.LHInstallOverlay = function (
       if (materializing) return;
       materializing = true;
       try {
-      if (typeof path === "string" && /(?:CatQuest335_ServerVoices[\\/]ready-signal|CatQuest[\\/]r)[\\/]/i.test(path)) {
+      if (typeof path === "string" && /(?:CatQuest335_ServerVoices[\\/]ready-signal|CatQuest335_ServerVoices[\\/]pvp2|CatQuest[\\/]r)[\\/]/i.test(path)) {
+        const pvpProbe = pvpFor(path);
+        if (pvpProbe) {
+          // Channel snapshots are immutable. Do not rebuild/checksum a TTF
+          // for every stat/lookup/open, or retain an evicted state in MEMFS.
+          const token = pvpProbe.channel;
+          const existing = created.get(path);
+          if (existing && existing.token === token) return;
+          const font = pvpFontFor(pvpProbe);
+          if (existing && existing.token !== token) {
+            try { fs.unlink(path); } catch {}
+            created.delete(path);
+          }
+          if (font && (!existing || existing.token !== token)) {
+            try {
+              const slash = path.lastIndexOf("/");
+              const parent = slash >= 0 ? path.slice(0, slash) || "/" : ".";
+              const name = path.slice(slash + 1);
+              fs.mkdirTree(parent);
+              fs.createDataFile(parent, name, font, true, false, true);
+              created.set(path, {ready:true, token});
+              while (created.size > 32) {
+                const old = created.keys().next().value;
+                try { fs.unlink(old); } catch {}
+                created.delete(old);
+              }
+            } catch (error) {
+              probeOnce(`pvp-font-fs-error|${path}`, {type:"pvp-font-fs",ok:false,error:String(error)});
+            }
+          } else if (!font && created.has(path)) {
+            try { fs.unlink(path); } catch {}
+            created.delete(path);
+          }
+          if (pvpProbe.position === 1 || !font)
+            probeOnce(`pvp-font-fs|${path}|${!!font}`, {type:"pvp-font-fs",ok:!!font,path});
+          return;
+        }
         const target = readinessFor(path);
         if (target?.signal) {
           const bytes = readySignals.get(target.signal) || readShared(target.signal);
@@ -1215,6 +1719,14 @@ globalThis.LHInstallOverlay = function (
     }
     const gossipMarker = gossipMarkerFor(path);
     if (gossipMarker) return gossipMarker;
+    const pvpMsg = /CatQuest335_ServerVoices\/pvp-msg\/(\d{1,3})\/(\d{1,3})\/([0-9a-f])\.ogg(?:\/(\d+)-(\d+)-(\d+)k\.bin)?$/i.exec(path);
+    if (pvpMsg) {
+      const slot = Number(pvpMsg[1]), pos = Number(pvpMsg[2]);
+      return slot >= 1 && slot <= PVP_MARKER_SLOTS && pos < PVP_MARKER_NIBBLES
+        ? { pvpMsg: { slot, pos, value: parseInt(pvpMsg[3], 16) },
+            block: pvpMsg[4] ? { start: Number(pvpMsg[5]) * Number(pvpMsg[6]) * 1024, size: Number(pvpMsg[6]) * 1024 } : null }
+        : null;
+    }
     const who = /CatQuest335_ServerVoices\/who\/(\d)\/(\d{1,3})\/([0-9a-f])\.ogg(?:\/(\d+)-(\d+)-(\d+)k\.bin)?$/i.exec(path);
     if (who) {
       const slot = Number(who[1]), pos = Number(who[2]);
@@ -1259,11 +1771,18 @@ globalThis.LHInstallOverlay = function (
     sharedManifest = {buffer,remoteCount,readyFonts:readyFontLines};
     entries = null;
   }
+  // Even without cross-origin isolation, build the directory only once on
+  // the page. Structured cloning a string is much cheaper than rebuilding
+  // hundreds of thousands of path strings in every pthread.
+  if (!sharedManifest) {
+    sharedManifest = {text: entries, remoteCount, readyFonts: readyFontLines};
+    entries = null;
+  }
   if (Array.isArray(remoteLines)) remoteLines.length = 0;
   const manifestText = () => sharedManifest
     // Chrome rejects a shared-backed view here even though Node accepts it.
     // Copy only for the actual manifest read, never once per idle pthread.
-    ? new TextDecoder().decode(new Uint8Array(sharedManifest.buffer).slice()) : entries;
+    ? (sharedManifest.text ?? new TextDecoder().decode(new Uint8Array(sharedManifest.buffer).slice())) : entries;
 
   // Keep the cached copy exactly as long as the manifest says.
   // A track voiced on demand is listed in the game with a fixed placeholder
@@ -1535,9 +2054,49 @@ globalThis.LHInstallOverlay = function (
     */
   };
 
+  // Observe only this addon's native save; never await our upload in the game.
+  const observePvpSave = async (input, init, isRequest) => {
+    try {
+      const url = new URL(isRequest ? input.url : String(input), base);
+      if (url.origin !== new URL(base).origin ||
+          (init?.method || (isRequest ? input.method : "GET")).toUpperCase() !== "PUT" ||
+          !/^\/userdata\/(?:[^/]+\/)*SavedVariables\/(?:PvPMeter|WoWTransportTest)\.lua$/i.test(decodeURIComponent(url.pathname))) return;
+      const headers = new Headers(init?.headers || (isRequest ? input.headers : undefined));
+      const body = init?.body !== undefined ? init.body : isRequest ? input.clone().body : null;
+      if (body == null) return;
+      let stream = new Response(body).body;
+      if (headers.get("X-Wow-Gzip") === "1") {
+        if (typeof DecompressionStream !== "function") return;
+        stream = stream.pipeThrough(new DecompressionStream("gzip"));
+      }
+      const reader = stream.getReader(), chunks = [];
+      let length = 0;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (length > 2 * 1024 * 1024) { await reader.cancel(); return; }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(length);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+      const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+      if (/\/WoWTransportTest\.lua$/i.test(decodeURIComponent(url.pathname))) {
+        if (/(?:^|\n)WoWTransportTestOutbox\s*=\s*"WTT1:\d{1,12}:1971"/.test(text))
+          post({kind:"wtt-file", observedAt:Date.now()});
+        return;
+      }
+      const snapshot = parsePvpSavedOutbox(text);
+      if (snapshot) post({kind:"pvp-file", snapshot});
+    } catch {
+      // Parsing failure must never interfere with native VFS saving.
+    }
+  };
   if (typeof NativeFetch === "function") {
     globalThis.fetch = function (input, init) {
       const isRequest = typeof Request !== "undefined" && input instanceof Request;
+      if (pvpEnabled) void observePvpSave(input, init, isRequest);
       let remote = null,
         pathname = "";
       try {
@@ -1562,22 +2121,21 @@ globalThis.LHInstallOverlay = function (
         const range =
           new Headers(init?.headers || (isRequest ? input.headers : undefined)).get("Range") || "";
         return NativeFetch.call(globalThis, files[local].url)
-          .then((r) => r.arrayBuffer())
-          .then((buffer) => {
-            const bytes = new Uint8Array(buffer);
+          .then((r) => r.blob())
+          .then((blob) => {
             let start = 0,
-              end = bytes.length;
+              end = blob.size;
             const block = decoded.match(/\/(\d+)-(\d+)-(\d+)k\.bin$/);
             if (block) {
               start = Number(block[2]) * Number(block[3]) * 1024;
-              end = Math.min(bytes.length, start + Number(block[3]) * 1024);
+              end = Math.min(blob.size, start + Number(block[3]) * 1024);
             }
             const m = range && /bytes=(\d+)-(\d*)/.exec(range);
             if (m) {
               start = Number(m[1]);
-              end = m[2] ? Math.min(bytes.length, Number(m[2]) + 1) : bytes.length;
+              end = m[2] ? Math.min(blob.size, Number(m[2]) + 1) : blob.size;
             }
-            return new Response(bytes.slice(start, end), { status: m ? 206 : 200 });
+            return new Response(blob.slice(start, end), { status: m ? 206 : 200 });
           });
       }
       if (
@@ -1585,14 +2143,24 @@ globalThis.LHInstallOverlay = function (
         paths.some((p) => decoded.startsWith("/blocks/" + p.split("/").slice(0, 3).join("/") + "/"))
       )
         return Promise.resolve(new Response(null, { status: 404, statusText: "Not Found" }));
-      const fontProbe = !remote && readinessFor(decoded);
+      const fontProbe = !remote && (readinessFor(decoded) || pvpFor(decoded));
       const trace = !remote && markerFor(decoded)?.clientTrace;
       if (trace) {
+        if (trace.stage >= 34) browserControl(trace.slot,trace.stage);
         probeOnce(`client|${trace.slot}|${trace.stage}`,{type:"client-stage",slot:trace.slot,
           stage:traceStages[trace.stage] || "font-probe",attempt:trace.stage>16 && trace.stage<=32 ? trace.stage-16 : undefined});
         return Promise.resolve(new Response(SILENT_OGG,{status:200,headers:{"Content-Type":"audio/ogg"}}));
       }
       if (fontProbe) {
+        if (fontProbe.pvp) {
+          const font = pvpFontFor(fontProbe);
+          if (!font) return Promise.resolve(new Response(null, { status: 404 }));
+          const range = new Headers(init?.headers || (isRequest ? input.headers : undefined)).get("Range") || "";
+          const part = slice(font, {key:"pvp-font", block:fontProbe.block}, range);
+          const headers = {"Content-Type":"font/ttf"};
+          if (part.range) headers["Content-Range"] = part.range;
+          return Promise.resolve(new Response(part.bytes, {status:part.status,headers}));
+        }
         if (fontProbe.signal) {
           const font = readyFontForDuration(pageReadySignals.get(fontProbe.signal) || readySignalDurations.get(fontProbe.signal)) || waitingFont();
           if (!font) return Promise.resolve(new Response(null, { status: 404 }));
@@ -1697,7 +2265,7 @@ globalThis.LHInstallOverlay = function (
       this.remote = this.local ? null : remoteFor(this.path);
       this.marker = this.local || this.remote ? null : markerFor(this.path);
       this.poll = this.local || this.remote || this.marker ? null : pollFor(this.path);
-      this.fontProbe = this.local || this.remote || this.marker || this.poll ? null : readinessFor(this.path);
+      this.fontProbe = this.local || this.remote || this.marker || this.poll ? null : (readinessFor(this.path) || pvpFor(this.path));
       this.probeTex = this.local || this.remote || this.marker || this.poll || this.fontProbe ? null : probeFor(this.path);
       if (!this.local && !this.remote && !this.marker && !this.poll && !this.probeTex && !this.fontProbe) noteUnmatched("xhr", this.path);
       return super.open(
@@ -1735,6 +2303,14 @@ globalThis.LHInstallOverlay = function (
         return;
       }
       if (this.fontProbe && this.method === "GET") {
+        if (this.fontProbe.pvp) {
+          const font = pvpFontFor(this.fontProbe);
+          const part = font && slice(font, {key:"pvp-font", block:this.fontProbe.block}, this.range);
+          this.answer = part ? { status: part.status, bytes: part.bytes, type: this.responseType,
+            range: part.range, contentType: "font/ttf" } : { status: 404, text: "" };
+          if (this.isAsync) setTimeout(() => finishAsync(this), 0);
+          return;
+        }
         const signalAudio = this.fontProbe.signal && (readySignals.get(this.fontProbe.signal) || readShared(this.fontProbe.signal));
         if (this.fontProbe.signal) probeOnce(`signal|${this.fontProbe.signal}|${!!signalAudio}`,
           {type:"signal",slot:this.fontProbe.signal,ok:!!signalAudio});
@@ -1770,9 +2346,10 @@ globalThis.LHInstallOverlay = function (
         return;
       }
       if (this.marker && this.method === "GET") {
-        const { locale, chosen, block, reset, ui, who, gossipMarker, contactMarker, gossipHeard, prefetch, clientTrace } = this.marker;
+        const { locale, chosen, block, reset, ui, who, pvpMsg, gossipMarker, contactMarker, gossipHeard, prefetch, clientTrace } = this.marker;
         const key = (chosen ? "set/" : "") + locale;
         if (clientTrace) {
+          if ((!block || block.start === 0) && clientTrace.stage >= 34) browserControl(clientTrace.slot,clientTrace.stage);
           if (!block || block.start === 0) probeOnce(`client|${clientTrace.slot}|${clientTrace.stage}`, {
             type:"client-stage",slot:clientTrace.slot,stage:traceStages[clientTrace.stage] || "font-probe",
             attempt:clientTrace.stage > 16 && clientTrace.stage<=32 ? clientTrace.stage-16 : undefined});
@@ -1786,6 +2363,9 @@ globalThis.LHInstallOverlay = function (
           if (!block || block.start === 0) recordContactMarker(contactMarker.slot, contactMarker.pos, contactMarker.value);
         } else if (gossipMarker) {
           recordGossipMarker(gossipMarker.slot, gossipMarker.pos, gossipMarker.value);
+        } else if (pvpMsg) {
+          if (!block || block.start === 0)
+            post({ kind: "pvp", slot: pvpMsg.slot, pos: pvpMsg.pos, value: pvpMsg.value });
         } else if (who) {
           if (!block || block.start === 0)
             recordPrefetchMarker(who.slot, who.pos, who.value);
@@ -1863,6 +2443,15 @@ globalThis.LHInstallOverlay = function (
           if (m) post({ kind: "voice-locale", locale: m[1] });
           const settings = parseSavedAddonSettings(text);
           if (settings) post({ kind: "addon-settings", settings });
+        };
+        if (super.readyState === 4) read();
+        else this.addEventListener("load", read);
+      }
+      if (/\/SavedVariables\/PvPMeter\.lua$/i.test(this.path)) {
+        const read = () => {
+          const text = super.status === 200 ? super.responseText || "" : "";
+          const snapshot = parsePvpSavedOutbox(text);
+          if (snapshot) post({ kind: "pvp-file", snapshot });
         };
         if (super.readyState === 4) read();
         else this.addEventListener("load", read);

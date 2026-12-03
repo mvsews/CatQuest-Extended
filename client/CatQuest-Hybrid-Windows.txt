@@ -7,15 +7,21 @@ CatQuest Hybrid для Windows
 3. Запустите CatQuest-Hybrid.exe.
 
 Программа сама ждёт обычный WoW или Lasthavens Desktop, определяет активное
-окно, устанавливает/обновляет CatQuest и запускает Hybrid. Python и pip не
-нужны: они уже встроены в exe.
+окно, устанавливает/обновляет CatQuest и запускает Hybrid. Для Lasthavens
+Hybrid использует прямой localhost-мост (без OCR и захвата пикселей), а при
+первом запуске автоматически патчит Desktop app.asar с резервной копией.
+После обновления аддонов Hybrid сам перезапускает Lasthavens, чтобы клиент
+загрузил новые файлы.
+Python и pip не нужны: они уже встроены в exe.
 
-После установки или обновления аддона выполните в игре /reload. При ошибке
-сохраните текст окна и обратитесь в Telegram: https://t.me/warcraft_rus_chat
+Если нужно запретить автоматический перезапуск, запустите Hybrid с ключом
+--no-auto-restart. При ошибке сохраните текст окна и обратитесь в Telegram:
+https://t.me/warcraft_rus_chat
 
 English
 -------
 
 Install Lasthavens Desktop using the official guide, unpack this archive and
 run CatQuest-Hybrid.exe. Python and pip are not required: they are bundled in
-the executable. After an addon update, reload the game with /reload.
+the executable. After an addon update, Hybrid restarts Lasthavens automatically
+so the new addon files are loaded.

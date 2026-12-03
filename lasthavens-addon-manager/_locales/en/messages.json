@@ -1,9 +1,9 @@
 {
   "title": {
-    "message": "Addon manager"
+    "message": "Lasthavens Web Addon Manager"
   },
   "description": {
-    "message": "Local ZIP addons for Lasthavens 3.3.5a."
+    "message": "Addon manager and web bridge for Lasthavens 3.3.5a."
   },
   "importZip": {
     "message": "Import ZIP"
@@ -61,6 +61,12 @@
   },
   "exportZip": {
     "message": "Export ZIP"
+  },
+  "addonCheckUpdate": {
+    "message": "Check version"
+  },
+  "addonUpdateAvailable": {
+    "message": "Update to {version}"
   },
   "remove": {
     "message": "Remove"
@@ -227,6 +233,9 @@
   "updatesExtension": {
     "message": "An extension version from the selected channel is available: {version} (you have {current})."
   },
+  "updatesExtensionBeta": {
+    "message": "A new test version of the extension is available: {version} (you have {current})."
+  },
   "updatesHowTo": {
     "message": "Download the archive, unpack it over the folder you installed the extension from (replacing files), then press \"Restart extension\"."
   },
@@ -235,6 +244,27 @@
   },
   "updatesReload": {
     "message": "Restart extension"
+  },
+  "catalogTitle": {
+    "message": "Addons from the server"
+  },
+  "catalogHint": {
+    "message": "Install or update an addon with one button. Reload the game page afterwards."
+  },
+  "catalogEmpty": {
+    "message": "The catalog is not loaded yet. Press Check for updates."
+  },
+  "catalogInstall": {
+    "message": "Install"
+  },
+  "catalogUpdate": {
+    "message": "Update"
+  },
+  "catalogInstalled": {
+    "message": "Installed"
+  },
+  "catalogInstallFailed": {
+    "message": "Could not install the addon: {error}"
   },
   "telemetryLabel": {
     "message": "Send statistics, my character and errors"

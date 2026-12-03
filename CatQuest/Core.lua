@@ -1,7 +1,7 @@
 local addonName = ...
 local ns = CatQuest335 or {}
 CatQuest335 = ns
-ns.VERSION = "2.1.2"
+ns.VERSION = "2.1.29"
 local L = ns.L
 
 local eventFrame = CreateFrame("Frame", "CatQuest335Events", UIParent)
@@ -21,9 +21,9 @@ local defaults = {
     questVotePending = {},
     greetDelay = true, -- let the game's standard NPC greeting finish first
     showSubtitle = true,
-    -- Music is the default because it has a reliable StopMusic API. SFX is
-    -- available as an explicit one-shot option.
-    volumeChannel = "Music",
+    -- Auto uses the browser extension when it is ready and falls back to the
+    -- game's Music channel when the extension is absent.
+    volumeChannel = "Auto",
     trackGap = 2,        -- pause between queued tracks, seconds
     books = false,       -- read books and notes as soon as they open; otherwise by the Read button
     turnin = true,       -- read the turn-in text on the reward screen
@@ -49,6 +49,7 @@ local defaults = {
     places = true,       -- tell the lore of a place on the first visit
     dungeonMaster = true, -- dungeon narrator pilot
     placesHeard = {},
+    placesHeardByCharacter = {},
     pack = "auto",
     history = {},
     missing = {},
@@ -105,7 +106,7 @@ local hadSavedSettings = next(CatQuest335DB) ~= nil
 if not CatQuest335_LocalMode and type(CatQuest335_BridgeSettings) == "table" then
     for key, value in pairs(CatQuest335_BridgeSettings) do
         if (not hadSavedSettings or key == "scale" or key == "volumeChannel"
-            or key == "headStrata" or key == "questRatings")
+            or key == "headStrata" or key == "questRatings" or key == "places")
             and defaults[key] ~= nil and type(defaults[key]) == type(value) then
             CatQuest335DB[key] = value
         elseif key == "headPosition" and type(value) == "table" then
@@ -175,7 +176,41 @@ if (CatQuest335DB.schema or 0) < 9 then
     CatQuest335DB.marks = CatQuest335DB.marks or {}
     CatQuest335DB.schema = 9
 end
+-- 2.1.9: automatic output prefers the browser extension and falls back to
+-- Music. Existing Music defaults are migrated; an explicit non-Music choice
+-- remains untouched.
+if (CatQuest335DB.schema or 0) < 10 then
+    if CatQuest335DB.volumeChannel == nil or CatQuest335DB.volumeChannel == "Music" then
+        CatQuest335DB.volumeChannel = "Auto"
+    end
+    CatQuest335DB.schema = 10
+end
+-- 2.1.16: place lore is character progress, not account progress. Keep the
+-- old account list for the current character once, then use realm+GUID keys.
+if (CatQuest335DB.schema or 0) < 11 then
+    local byCharacter = type(CatQuest335DB.placesHeardByCharacter) == "table"
+        and CatQuest335DB.placesHeardByCharacter or {}
+    if next(byCharacter) == nil and type(CatQuest335DB.placesHeard) == "table" then
+        local realm = GetRealmName and GetRealmName() or ""
+        local guid = UnitGUID and UnitGUID("player") or ""
+        if realm ~= "" and guid:match("^0[xX]%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x$") then
+            byCharacter[realm .. "\t" .. string.upper(guid)] = CatQuest335DB.placesHeard
+        end
+    end
+    CatQuest335DB.placesHeardByCharacter = byCharacter
+    CatQuest335DB.placesHeard = {}
+    CatQuest335DB.schema = 11
+end
 ns.db = CatQuest335DB
+-- Lasthavens keeps virtual sound paths cached across a desktop restart. Start
+-- each native session at a different prefetch slot so a cached half-frame
+-- cannot be mistaken for a new quest packet.
+if type(CatQuest335_BridgeReady) == "table" and CatQuest335_BridgeReady.native == 1 then
+    local clock = type(debugprofilestop) == "function" and debugprofilestop() or 0
+    local uptime = type(GetTime) == "function" and math.floor(GetTime() * 1000) or 0
+    local epoch = type(time) == "function" and time() or 0
+    ns.db.readySignalSlot = (math.floor(clock) + uptime + epoch) % 64
+end
 if type(CatQuest335_BridgeGossipHeard) == "table" then
     for key, value in pairs(CatQuest335_BridgeGossipHeard) do
         if value == true and type(key) == "string" and #key < 100 then ns.db.gossipHeard[key] = true end
@@ -197,6 +232,9 @@ ns.state = {
     npcLoreTargetPending = nil,
     npcLoreTarget = nil,
     npcLoreHeard = {},
+    lifecycleRecent = {},
+    questLogLifecycleSnapshot = nil,
+    questLogLifecycleTimer = nil,
 }
 
 local function Print(message)
@@ -316,7 +354,7 @@ VoiceLog = function(item, status, detail)
         file = tostring(item.file or ""):sub(1, 180),
         slot = item.prefetchSlot,
         key = tostring(item.key or ""):sub(1, 180),
-        channel = item.playChannel or ns.db.volumeChannel,
+        channel = item.playChannel or (ns.PlaybackChannel and ns.PlaybackChannel()) or ns.db.volumeChannel,
         duration = item.duration,
         attempt = item.readySignalAttempts,
         requestedFont = item.readyFontRequested,
@@ -358,12 +396,40 @@ local function BridgeInfo(locale)
     return type(other) == "table" and type(other.q) == "table" and other or nil
 end
 
+-- Browser playback is available only after the extension has published its
+-- capability marker. Until then Auto must remain safe and use PlayMusic.
+local function PlaybackChannel()
+    if ns.db.volumeChannel ~= "Auto" then
+        return ns.db.volumeChannel or "Music"
+    end
+    local ready = CatQuest335_BridgeReady
+    if type(ready) == "table" and ready.native == 1 then
+        -- Lasthavens Desktop exposes native OGG slots through PlaySoundFile.
+        -- PlayMusic can read the slot but stays silent while ducking music.
+        return "Master"
+    end
+    if type(ready) == "table" and ready.browserAudio == 1
+        and (tonumber(ready.prefetchSignal) or 0) >= 1
+        and ready.mode ~= "local" and ready.indexAvailable ~= false then
+        return "Browser"
+    end
+    return "Music"
+end
+ns.PlaybackChannel = PlaybackChannel
+
 -- A normal 3.3.5 client cannot tell a desktop process that PlaySoundFile was
 -- called.  CatQuestCompanion uses a small screen-pixel side channel instead:
 -- the companion addon draws a short-lived encoded frame and the console
 -- client reads it from the screen.  Keep this separate from BridgeReady so an
 -- installed local cache still wins for tracks that are already on disk.
 local function CompanionBridge()
+    local ready = CatQuest335_BridgeReady
+    -- Lasthavens Desktop has a native localhost transport. Do not expose the
+    -- legacy pixel companion there: Stop() would otherwise draw an X frame
+    -- even when no pixel audio was requested.
+    if type(ready) == "table" and (ready.native == 1 or ready.mode == "desktop") then
+        return nil
+    end
     local bridge = CatQuest335Companion
     if CatQuest335_CompanionReady and type(bridge) == "table"
         and type(bridge.Send) == "function" and type(bridge.Stop) == "function" then
@@ -797,7 +863,23 @@ end
 
 local function SoundChannel()
     -- File-based bridge markers need a sound channel even in Music mode.
-    return ns.db.volumeChannel == "Music" and "SFX" or (ns.db.volumeChannel or "SFX")
+    local channel = PlaybackChannel()
+    return (channel == "Music" or channel == "Browser") and "SFX" or (channel or "SFX")
+end
+
+local function NativePlaybackVolume()
+    local channel = ns.db.volumeChannel
+    if channel == "Auto" or not channel then channel = "SFX" end
+    local cvar = ({
+        SFX = "Sound_SFXVolume",
+        Music = "Sound_MusicVolume",
+        Ambience = "Sound_AmbienceVolume",
+        Master = "Sound_MasterVolume",
+    })[channel] or "Sound_SFXVolume"
+    local ok, value = pcall(GetCVar, cvar)
+    value = ok and tonumber(value) or nil
+    if not value then return 1 end
+    return math.max(0, math.min(1, value))
 end
 
 local function CallPlaySound(path)
@@ -922,7 +1004,7 @@ local function BeginPlaying(item)
     item.startedAt = GetTime()
     item.cueIndex = 0
     ns.state.active = item
-    ns.state.lastAudioChannel = item.playChannel or ns.db.volumeChannel or "SFX"
+    ns.state.lastAudioChannel = item.playChannel or PlaybackChannel() or "SFX"
     if item.playChannel == "Music" and (tonumber(item.duration) or 0) <= 0 then
         item.duration = EstimateDuration(item.text)
     end
@@ -1068,7 +1150,8 @@ local function ConfirmPrefetchSignal(item)
     local font = ns.state.prefetchSignalFont
     -- Missing files may be cached by the client. Each probe needs a fresh path.
     local path = item.readySignalPath
-    if (tonumber(CatQuest335_BridgeReady.prefetchSignal) or 0) >= 2 then
+    if (tonumber(CatQuest335_BridgeReady and CatQuest335_BridgeReady.prefetchSignal) or 0) >= 2
+        or CatQuest335_BridgeReady.native == 1 then
         if attempt > 16 then return false end
         path = string.gsub(path, "%.ttf$", "\\" .. attempt .. ".ttf")
     end
@@ -1180,7 +1263,14 @@ local function TryPlay(item, skipReadiness)
     elseif not skipReadiness and ReadyFontEnabled(item) and not ConfirmRemoteReady(item) then
         return false
     end
-    if ns.db.volumeChannel == "Music" and (not item.demandAudio or item.bridgeVerified) then
+    if PlaybackChannel() == "Browser" and item.prefetchSlot
+        and CatQuest335_BridgeReady.browserAudio == 1 then
+        pcall(PlaySoundFile, "Interface\\AddOns\\CatQuest335_ServerVoices\\trace\\" .. item.prefetchSlot .. "\\34.ogg", "Master")
+        item.playChannel = "Browser"
+        VoiceLog(item, "play-call", "browser playback requested; confirmation in extension report")
+        return true
+    end
+    if PlaybackChannel() == "Music" and (not item.demandAudio or item.bridgeVerified) then
         VoiceLog(item, "play-call", "PlayMusic; слышимость не подтверждена")
         item.playChannel = CallPlayMusic(item.file)
         if not item.playChannel then VoiceLog(item, "play-failed", "PlayMusic failed/unavailable") end
@@ -1300,19 +1390,31 @@ local function TrackState(item)
         if item.kind == "book" or item.kind == "place" then
             local hash = string.match(item.key or "", "^[^:]+:([0-9a-fA-F]+)")
             local books = ready.b
-            return hash and type(books) == "table" and books[string.lower(hash)]
-                and "ready" or (companion and "companion" or "missing")
+            if hash and type(books) == "table" then
+                return books[string.lower(hash)] and "ready"
+                    or (companion and "companion" or "missing")
+            end
+            return companion and "companion" or "missing"
         end
         return companion and "companion" or "missing"
     end
     if type(ready) ~= "table" then
         return companion and "companion" or nil
     end
+    -- Lasthavens native transport resolves books/place lore on demand through
+    -- localhost. Its Bridge.lua intentionally has no complete book index, so
+    -- an empty `b` table must not reject the item before kind-9 prefetch runs.
+    if ready.native == 1 and (item.kind == "book" or item.kind == "place") then
+        return nil
+    end
     if item.kind == "book" or item.kind == "place" then
         local hash = string.match(item.key or "", "^[^:]+:([0-9a-fA-F]+)")
         local books = ready.b
-        return hash and type(books) == "table" and books[string.lower(hash)]
-            and "ready" or (companion and "companion" or nil)
+        if hash and type(books) == "table" then
+            return books[string.lower(hash)] and "ready"
+                or (companion and "companion" or "missing")
+        end
+        return companion and "companion" or nil
     end
     if not IsQuestItem(item) then
         return nil
@@ -1449,6 +1551,15 @@ local function PollDemand(item)
 end
 
 local function StartItem(item)
+    if item.remote and PlaybackChannel() == "Browser" then
+        local bridge = CatQuest335_BridgeReady
+        if type(bridge) ~= "table" or bridge.browserAudio ~= 1 or not bridge.prefetchSignal or bridge.indexAvailable == false then
+            ns.state.lastItem = item
+            VoiceLog(item, "error", "Browser bridge unavailable; playback not started")
+            Print("CatQuest: браузерный мост не загружен. Обновите расширение и полностью перезагрузите страницу игры.")
+            return false
+        end
+    end
     if item.valid and not item.valid() then return false end
     local trackState = item.remote and TrackState(item)
     if item.remote and trackState == "missing" then
@@ -1582,7 +1693,7 @@ local function StartItem(item)
     end
 
     local channel
-    if ns.db.volumeChannel == "Music" then
+    if PlaybackChannel() == "Music" then
         channel = CallPlayMusic(item.file)
     else
         channel = CallPlaySound(item.file)
@@ -1938,6 +2049,19 @@ end
 -- companion has its own explicit stop command. Preserve channels the player
 -- turned off.
 local function SilenceVoice()
+    local active = ns.state.active
+    local ready = CatQuest335_BridgeReady
+    if type(ready) == "table" and ready.native == 1 then
+        ns.db.nativeStopSlot = (tonumber(ns.db.nativeStopSlot) or 0) % 64 + 1
+        pcall(PlaySoundFile,
+            "Interface\\AddOns\\CatQuest335_ServerVoices\\control\\stop\\"
+                .. ns.db.nativeStopSlot .. ".ogg", "Master")
+        return
+    end
+    if active and active.playChannel == "Browser" and active.prefetchSlot then
+        pcall(PlaySoundFile, "Interface\\AddOns\\CatQuest335_ServerVoices\\trace\\" .. active.prefetchSlot .. "\\35.ogg", "Master")
+        return
+    end
     -- Stop the companion unconditionally. The external player can still be
     -- speaking after the game-side active item was cleared (for example when
     -- a remote track finished with an estimated duration).
@@ -1953,7 +2077,7 @@ local function SilenceVoice()
         return
     end
     local channel = (ns.state.active and ns.state.active.playChannel)
-        or ns.state.lastAudioChannel or ns.db.volumeChannel
+        or ns.state.lastAudioChannel or PlaybackChannel()
     if channel == "Music" then
         return
     end
@@ -1962,10 +2086,8 @@ local function SilenceVoice()
     if tostring(GetCVar(cvar)) ~= "1" then
         return
     end
-    SetCVar(cvar, "0")
-    ns.After(0.1, function()
-        SetCVar(cvar, "1")
-    end)
+    -- 3.3.5 has no per-sound stop handle. Toggling a whole channel cuts
+    -- combat, footsteps and other audio too; let this one-shot finish.
 end
 ns.SilenceVoice = SilenceVoice
 ns.IsFemale = IsFemale
@@ -2148,6 +2270,66 @@ local function QuestIDFromValues(values)
     if type(questID) == "number" and questID > 0 then
         return questID
     end
+end
+
+local function QuestIDFromAcceptedArgument(value)
+    local questID
+    if type(value) == "number" and GetQuestLogTitle then
+        questID = QuestIDFromValues({ GetQuestLogTitle(value) })
+    end
+    -- Some custom 3.3.5 builds send the quest ID rather than the log index.
+    if not questID and type(value) == "number" and value > 1000 then
+        questID = value
+    end
+    return questID
+end
+
+local function QuestLogLifecycleSnapshot()
+    local snapshot = {}
+    if not GetNumQuestLogEntries or not GetQuestLogTitle then
+        return snapshot
+    end
+    -- GetNumQuestLogEntries() may return a second value on custom 3.3.5
+    -- clients.  Passing the call directly to tonumber forwards that value as
+    -- tonumber's optional base and can produce "base out of range".
+    local rawCount = GetNumQuestLogEntries()
+    local count = tonumber(rawCount) or 0
+    for index = 1, count do
+        local values = { GetQuestLogTitle(index) }
+        -- The fifth return value is isHeader on the WotLK API.
+        if not values[5] then
+            local questID = QuestIDFromValues(values)
+            if questID then snapshot[questID] = true end
+        end
+    end
+    return snapshot
+end
+
+local function ScheduleQuestLogLifecycleSnapshot()
+    if ns.state.questLogLifecycleTimer then
+        ns.CancelAfter(ns.state.questLogLifecycleTimer)
+        ns.state.questLogLifecycleTimer = nil
+    end
+    ns.state.questLogLifecycleTimer = ns.After(0.35, function()
+        ns.state.questLogLifecycleTimer = nil
+        local current = QuestLogLifecycleSnapshot()
+        local previous = ns.state.questLogLifecycleSnapshot
+        ns.state.questLogLifecycleSnapshot = current
+        if not previous or not ns.RecordQuestLifecycle then return end
+        for questID in pairs(previous) do
+            if not current[questID] then
+                local completedAt = ns.state.lifecycleRecent[tostring(questID) .. ":completed"]
+                local abandonedAt = ns.state.lifecycleRecent[tostring(questID) .. ":abandoned"]
+                local now = GetTime()
+                -- GetQuestReward/AbandonQuest normally classify the removal;
+                -- only report an unclassified disappearance as removed.
+                if not ((completedAt and now - completedAt < 10) or
+                        (abandonedAt and now - abandonedAt < 10)) then
+                    ns.RecordQuestLifecycle("removed", questID, "quest-log")
+                end
+            end
+        end
+    end)
 end
 
 -- A quest shown by title only (a quest shared by another player is not in
@@ -2444,12 +2626,28 @@ if hooksecurefunc and GetQuestReward then
     hooksecurefunc("GetQuestReward",function()
         local candidate=ns.state.turninClaimCandidate
         if not candidate or GetTime()-candidate.at>60 then return end
+        if ns.RecordQuestLifecycle then
+            ns.RecordQuestLifecycle("completed", candidate.questID, "GetQuestReward")
+        end
         local function Mark(item)
             if item and item.kind=="turnin" and item.questID==candidate.questID then item.turninClaimed=true end
         end
         Mark(ns.state.active)
         for _,list in ipairs({ns.state.queue,ns.state.pending}) do for _,item in ipairs(list) do Mark(item) end end
         ns.state.turninClaimCandidate=nil
+    end)
+end
+
+-- Native 3.3.5 has no reliable QUEST_REMOVED event.  The secure function is
+-- the one place where a manual abandon is still identifiable before the log
+-- entry disappears; the QUEST_LOG_UPDATE diff below covers auto-fail/other
+-- removals.
+if hooksecurefunc and AbandonQuest then
+    hooksecurefunc("AbandonQuest", function()
+        local questID = SelectedQuestID()
+        if questID and ns.RecordQuestLifecycle then
+            ns.RecordQuestLifecycle("abandoned", questID, "AbandonQuest")
+        end
     end)
 end
 
@@ -2492,16 +2690,7 @@ local function OnQuestAccepted(questIndexOrID)
         return
     end
 
-    local questID
-    if type(questIndexOrID) == "number" and GetQuestLogTitle then
-        questID = QuestIDFromValues({ GetQuestLogTitle(questIndexOrID) })
-    end
-    -- Some custom 3.3.5 builds send the quest ID rather than the log index.
-    -- The old code rejected server-only quests because they are absent from
-    -- the local CatQuest pack. WotLK quest IDs are safely above this range.
-    if not questID and type(questIndexOrID) == "number" and questIndexOrID > 1000 then
-        questID = questIndexOrID
-    end
+    local questID = QuestIDFromAcceptedArgument(questIndexOrID)
 
     -- QUEST_ACCEPTED is a fallback for builds without GetQuestID: the quest
     -- dialog usually voiced this quest already, so do not read it twice.
@@ -2610,13 +2799,22 @@ function ns.AnnounceChoice()
     ns.AnnounceLanguage()
 end
 
--- Lasthavens: messages for the extension (who plays: realm, name, GUID;
--- Lua errors of this addon). A 3.3.5 addon cannot send data, so it "plays"
+-- Lasthavens Web Addon Manager messages for the extension (who plays: realm,
+-- name, GUID; Lua errors; optional PvPMeter statistics). A 3.3.5 addon cannot send data, so it "plays"
 -- silent marker files, one per half byte: who/<slot>/<position>/<0-f>.ogg.
 -- The extension sends them on only when the player has not turned
 -- statistics off.
 local WHO_MAX_BYTES = 72
-local WHO_SLOTS = 3
+-- A PvPMeter manual upload may contain many observations and is split into
+-- several kind-11 messages.  Sound marker paths are cached by the browser
+-- game for the lifetime of the page, so reusing three slots silently drops
+-- the fourth batch. Keep enough one-shot slots for a manual resend plus the
+-- ordinary character/error messages in the same page.
+local WHO_SLOTS = 8
+-- The online Lasthavens bridge can replace an older local Bridge.lua in the
+-- same game session. Keep the latest marker-send failure visible to optional
+-- consumers such as PvPMeter without changing the public sender signature.
+ns.lastMessageFailure = ""
 local GOSSIP_MARKER_SLOTS = 16
 local GOSSIP_MAX_BYTES = 800
 local GOSSIP_CHUNK_BYTES = WHO_MAX_BYTES - 3 - 3 -- frame + id/index/total
@@ -2747,14 +2945,31 @@ function ns.SendDiagnosticStage(item, status)
 end
 
 local function SendBytes(bytes, explicitVote)
-    if not bytes or (not explicitVote and not ns.db.remoteEnabled) or CatQuest335_LocalMode
-        or type(CatQuest335_BridgeReady) ~= "table"
-        or CatQuest335_BridgeReady.mode == "local" then
+    if not bytes then
+        ns.lastMessageFailure = "frame-too-long-or-empty"
+        return false
+    end
+    if not explicitVote and not ns.db.remoteEnabled then
+        ns.lastMessageFailure = "remote-disabled"
+        return false
+    end
+    if CatQuest335_LocalMode then
+        ns.lastMessageFailure = "local-mode"
+        return false
+    end
+    if type(CatQuest335_BridgeReady) ~= "table" then
+        ns.lastMessageFailure = "bridge-not-ready"
+        return false
+    end
+    if CatQuest335_BridgeReady.mode == "local" then
+        ns.lastMessageFailure = "bridge-local"
         return false
     end
     local slot = (tonumber(ns.db.whoSlot) or 0) % WHO_SLOTS + 1
     ns.db.whoSlot = slot
-    return SendMarkerFiles(MarkerFiles(bytes, slot, "who"), nil, explicitVote)
+    local sent = SendMarkerFiles(MarkerFiles(bytes, slot, "who"), nil, explicitVote)
+    ns.lastMessageFailure = sent and "" or "marker-rejected"
+    return sent
 end
 
 -- The browser extension consumes this small frame in the game worker. It
@@ -2769,7 +2984,25 @@ local function ReadySignalPath(slot)
     return root .. slot .. ".ttf"
 end
 
+local function BrowserSlotsAvailable()
+    local page = CatQuest335_BridgeReady and CatQuest335_BridgeReady.contactPage
+    if page and ns.db.browserSlotPage ~= page then
+        ns.db.browserSlotPage = page
+        ns.db.readySignalSlot = 0
+    end
+    if PlaybackChannel() ~= "Browser" then return true end
+    if (tonumber(ns.db.readySignalSlot) or 0) < 512 then return true end
+    -- Marker filenames are cached by the native client. Reusing a slot
+    -- would silently reuse an old play/stop command in a long session.
+    if not ns.state.browserSlotWarning then
+        ns.state.browserSlotWarning = true
+        Print("CatQuest: обновите страницу игры для продолжения браузерной озвучки (512 запросов).")
+    end
+    return false
+end
+
 function ns.RequestVoicePrefetch(item)
+    if not BrowserSlotsAvailable() then return false end
     if not item or not item.remote or not IsQuestItem(item) then return false end
     local ready = CatQuest335_BridgeReady
     if type(ready) ~= "table" or (tonumber(ready.prefetchSignal) or 0) < 1 or ready.mode == "local" then
@@ -2786,7 +3019,8 @@ function ns.RequestVoicePrefetch(item)
     local typeCode = item.kind == "turnin" and 2 or item.kind == "quest" and 1 or 0
     local localeCode = localeIndex[locale] or 0
     if typeCode == 0 or localeCode == 0 then return false end
-    local slot = (tonumber(ns.db.readySignalSlot) or 0) % 512 + 1
+    local slotCount = ready.native == 1 and (tonumber(ready.prefetchSlots) or 64) or 512
+    local slot = (tonumber(ns.db.readySignalSlot) or 0) % slotCount + 1
     ns.db.readySignalSlot = slot
     local payload = {
         math.floor(questID / 16777216) % 256,
@@ -2796,9 +3030,17 @@ function ns.RequestVoicePrefetch(item)
         typeCode, localeCode,
         math.floor(slot / 256) % 256, slot % 256,
     }
+    if ready.native == 1 then
+        payload[#payload + 1] = math.floor(NativePlaybackVolume() * 255 + 0.5)
+    end
     local frame = Frame(8, payload)
     if not frame then return false end
     item.prefetchSlot = slot
+    if ready.native == 1 then
+        -- Lasthavens Desktop declares fixed slot files in its local manifest.
+        -- The slot keeps the game-side path cache from reusing another quest.
+        item.file = "Interface\\AddOns\\CatQuest335_ServerVoices\\desktop\\" .. slot .. ".ogg"
+    end
     item.readySignalPath = ReadySignalPath(slot)
     item.prefetchSent = SendPrefetchFrame(frame, slot)
     VoiceLog(item, "packet", "quest marker sent=" .. tostring(item.prefetchSent))
@@ -2806,6 +3048,7 @@ function ns.RequestVoicePrefetch(item)
 end
 
 function ns.RequestNarrationPrefetch(item)
+    if not BrowserSlotsAvailable() then return false end
     if not item or not item.remote or item.prefetchSent then return false end
     local ready = CatQuest335_BridgeReady
     if type(ready) ~= "table" or (tonumber(ready.prefetchSignal) or 0) < 1 or ready.mode == "local" then
@@ -2817,7 +3060,8 @@ function ns.RequestNarrationPrefetch(item)
     if not hash and string.len(stem) == 8 and string.match(stem, "^%x+$") then hash = stem end
     if not hash then return false end
     local variantCode = suffix == "_m" and 1 or suffix == "_f" and 2 or 0
-    local slot = (tonumber(ns.db.readySignalSlot) or 0) % 512 + 1
+    local slotCount = ready.native == 1 and (tonumber(ready.prefetchSlots) or 64) or 512
+    local slot = (tonumber(ns.db.readySignalSlot) or 0) % slotCount + 1
     ns.db.readySignalSlot = slot
     local payload = {}
     for i = 1, 8, 2 do
@@ -2826,9 +3070,20 @@ function ns.RequestNarrationPrefetch(item)
     payload[#payload + 1] = variantCode
     payload[#payload + 1] = math.floor(slot / 256) % 256
     payload[#payload + 1] = slot % 256
+    if ready.native == 1 then
+        local localeIndex = {
+            ruRU=1, enUS=2, zhCN=3, zhTW=4, deDE=5, frFR=6,
+            esES=7, esMX=8, ptBR=9, koKR=10, itIT=11,
+        }
+        payload[#payload + 1] = localeIndex[ns.VoiceLocale()] or 1
+        payload[#payload + 1] = math.floor(NativePlaybackVolume() * 255 + 0.5)
+    end
     local frame = Frame(9, payload)
     if not frame then return false end
     item.prefetchSlot = slot
+    if ready.native == 1 then
+        item.file = "Interface\\AddOns\\CatQuest335_ServerVoices\\desktop\\" .. slot .. ".ogg"
+    end
     item.readySignalPath = ReadySignalPath(slot)
     item.prefetchSent = SendPrefetchFrame(frame, slot)
     VoiceLog(item, "packet", "narration marker sent=" .. tostring(item.prefetchSent))
@@ -2836,6 +3091,7 @@ function ns.RequestNarrationPrefetch(item)
 end
 
 function ns.RequestGossipPrefetch(item)
+    if not BrowserSlotsAvailable() then return false end
     if not item or not item.remote or item.prefetchSent or not item.gossipAudioSlot then return false end
     local ready = CatQuest335_BridgeReady
     if type(ready) ~= "table" or (tonumber(ready.prefetchSignal) or 0) < 1 or ready.mode == "local" then
@@ -2871,10 +3127,12 @@ function ns.AnnounceSettings()
         ns.state.settingsAnnounceTimer = nil
         local scale = tonumber(ns.db.scale) or 1
         local duck = tonumber(ns.db.duck) or 0
-        local channel = ns.db.volumeChannel or "SFX"
+        local channel = PlaybackChannel()
         local layer = ns.db.headStrata or "below-bags"
         local panel = ns.db.requestPanel and 1 or 0
-        local text = string.format("scale=%.2f\tduck=%d\tchannel=%s\tlayer=%s\tpanel=%d", scale, duck, channel, layer, panel)
+        local places = ns.db.places and 1 or 0
+        local text = string.format("scale=%.2f\tduck=%d\tchannel=%s\tlayer=%s\tpanel=%d\tp=%d",
+            scale, duck, channel, layer, panel, places)
         return SendBytes(Frame(5, { string.byte(text, 1, -1) }))
     end)
     return true
@@ -2894,15 +3152,59 @@ function ns.AnnounceCharacter()
     return SendBytes(ns.CharacterBytes())
 end
 
--- A message of another kind (3: feedback, Feedback.lua). False when it
--- cannot go out (not Lasthavens, server voices off, too long).
+-- A message of another kind (3: feedback, 11: optional PvPMeter statistics,
+-- Feedback.lua). False when it
+-- cannot go out (bridge unavailable, local mode, too long).
 function ns.SendMessageBytes(kind, payload)
     -- Feedback is an explicit player action too. It must not depend on the
     -- server-voice toggle: a player can report a broken local/original track
     -- even when remote voice generation is disabled.
-    return SendBytes(Frame(kind, payload, (kind == 3 or kind == 6) and 256 or nil), kind == 3 or kind == 6 or kind == 5)
+    -- PvPMeter kind 11 carries compact stats plus a small observation batch;
+    -- it uses the same 256-byte marker budget as feedback/vote messages.
+    -- PvPMeter owns its own opt-in switch. Keep its report path independent
+    -- from the voice-generation toggle, just like explicit feedback/votes.
+    return SendBytes(Frame(kind, payload, (kind == 3 or kind == 6 or kind == 8 or kind == 11) and 256 or nil),
+        kind == 3 or kind == 6 or kind == 8 or kind == 5 or kind == 11)
 end
 ns.MESSAGE_MAX_PAYLOAD = WHO_MAX_BYTES - 3
+
+-- Quest progress telemetry. The event ID makes a marker retry idempotent in
+-- the extension; the server still records every distinct game event.
+local LIFECYCLE_STATUS = { accepted = 1, completed = 2, abandoned = 3, removed = 4 }
+local LIFECYCLE_LOCALE = {
+    ruRU=1, enUS=2, zhCN=3, zhTW=4, deDE=5, frFR=6,
+    esES=7, esMX=8, ptBR=9, koKR=10, itIT=11,
+}
+function ns.RecordQuestLifecycle(status, questID, source)
+    local code = LIFECYCLE_STATUS[status]
+    questID = tonumber(questID)
+    if not code or not questID or questID <= 0 or questID >= 10000000 then return false end
+    local localeCode = LIFECYCLE_LOCALE[ns.VoiceLocale()]
+    if not localeCode then return false end
+    local now = GetTime()
+    local dedupKey = tostring(questID) .. ":" .. status
+    if ns.state.lifecycleRecent[dedupKey] and now - ns.state.lifecycleRecent[dedupKey] < 2 then
+        return false
+    end
+    ns.state.lifecycleRecent[dedupKey] = now
+    local eventID = ns.NewActionID()
+    local payload = {
+        math.floor(questID / 16777216) % 256,
+        math.floor(questID / 65536) % 256,
+        math.floor(questID / 256) % 256,
+        questID % 256,
+        code, localeCode,
+    }
+    for i = 1, 16, 2 do
+        payload[#payload + 1] = tonumber(string.sub(eventID, i, i + 1), 16)
+    end
+    local sent = ns.SendMessageBytes(7, payload)
+    if sent and ns.VoiceLog then
+        ns.VoiceLog({ questID = questID, kind = "lifecycle", title = "" },
+            "lifecycle-" .. status, tostring(source or "addon"))
+    end
+    return sent
+end
 
 -- Explicit player messages have their own marker pool, independent of audio
 -- and telemetry. Keep the same conservative burst size as other messages.
@@ -3642,7 +3944,7 @@ local function HandleSlash(message)
         local item = a or p or ns.state.queue[1] or ns.state.lastItem
         Print(string.format("v%s phase=%s quest=%s queue=%d pending=%d channel=%s", ns.VERSION,
             a and "playing" or p and "waiting" or "idle", tostring(item and item.questID or "-"),
-            #ns.state.queue, #ns.state.pending, tostring(ns.db.volumeChannel)))
+            #ns.state.queue, #ns.state.pending, tostring(PlaybackChannel())))
         if item then
             Print(string.format("file=%s duration=%s font=%s unit=%s verified=%s", tostring(item.file),
                 tostring(item.duration), tostring(item.readyFontObserved), tostring(item.readyFontUnit), tostring(item.bridgeVerified)))
@@ -3842,6 +4144,12 @@ eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 local lastErrorAt = 0
 local function OnEvent(event, ...)
     if event == "PLAYER_LOGIN" then
+        if type(CatQuest335_BridgeReady) == "table" and CatQuest335_BridgeReady.native == 1 then
+            local clock = type(debugprofilestop) == "function" and debugprofilestop() or 0
+            local uptime = type(GetTime) == "function" and math.floor(GetTime() * 1000) or 0
+            local epoch = type(time) == "function" and time() or 0
+            ns.db.readySignalSlot = (math.floor(clock) + uptime + epoch) % 64
+        end
         -- Lasthavens: the browser extension adds Bridge.lua with the player's
         -- last /cq lang choice, since reloading the page (F5) does not save
         -- the addon's settings.
@@ -3879,9 +4187,14 @@ local function OnEvent(event, ...)
         if ns.InstallQuestLogButton then
             ns.InstallQuestLogButton()
         end
+        ScheduleQuestLogLifecycleSnapshot()
         return
     end
     if event == "QUEST_ACCEPTED" then
+        local acceptedQuestID = QuestIDFromAcceptedArgument(select(1, ...))
+        if acceptedQuestID then
+            ns.RecordQuestLifecycle("accepted", acceptedQuestID, "QUEST_ACCEPTED")
+        end
         OnQuestAccepted(select(1, ...))
         return
     end
@@ -3910,6 +4223,7 @@ local function OnEvent(event, ...)
         return
     end
     if event == "QUEST_LOG_UPDATE" then
+        ScheduleQuestLogLifecycleSnapshot()
         if ns.InstallQuestLogButton then
             ns.InstallQuestLogButton()
         end

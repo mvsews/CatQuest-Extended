@@ -112,12 +112,14 @@ Python и `pip` не нужны: они уже встроены в exe. Рядо
 
 Он ждёт обычный WoW или Lasthavens Desktop, определяет активное окно и сам
 переключается при закрытии или смене клиента. При запуске и затем раз в шесть
-часов он проверяет обновление `CatQuest`; после обновления в игре нужен `/reload`.
+часов он проверяет обновления `CatQuest` и `PvPMeter`; для Lasthavens после
+обновления клиент перезапускается автоматически. Ключ `--no-auto-restart`
+оставляет ручной режим.
 
 Для Windows Desktop-клиента Lasthavens установите приложение по
 [официальной инструкции](https://lasthavens.com/guides/windows-desktop-app),
 затем запустите `CatQuest-Hybrid.exe`. Он сам найдёт `Lasthavens.exe`, установит аддоны в
-`%APPDATA%\Lasthavens\AddOns` и будет обновлять `CatQuest`.
+`%APPDATA%\Lasthavens\AddOns` и будет обновлять `CatQuest` и `PvPMeter`.
 
 Community voice-packs могут добавлять новые голоса без изменения ядра CatQuest.
 

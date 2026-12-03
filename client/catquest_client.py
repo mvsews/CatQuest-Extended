@@ -12,20 +12,25 @@ provide.
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 from ctypes import wintypes
 import hashlib
 import io
 import json
 import locale
+import math
 import os
 import queue
 import re
 import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,6 +51,7 @@ DEFAULT_API = "https://quester.mvse.ws"
 SUPPORT_CHAT_URL = "https://t.me/warcraft_rus_chat"
 CLIENT_VERSION = "3.3.5a"
 ADDON_FOLDER = "CatQuest"
+PVP_FOLDER = "PvPMeter"
 SERVER_FOLDER = "CatQuest335_ServerVoices"
 COMPANION_FOLDER = "CatQuestCompanion"
 SUPPORTED_LOCALES = {
@@ -74,6 +80,37 @@ MAX_COMPANION_CHUNKS = 128
 MAX_COMPANION_PAYLOAD = PIXEL_CHUNK_BYTES * MAX_COMPANION_CHUNKS
 DEFAULT_UPDATE_INTERVAL = 6 * 60 * 60
 CURRENT_ADDONS_DIR: Path | None = None
+NATIVE_BRIDGE_HOST = "127.0.0.1"
+NATIVE_BRIDGE_PORT = 28741
+NATIVE_AUDIO_SIZE = 4 * 1024 * 1024
+
+# The same tiny four-glyph font used by the browser bridge.  Its A/B/C/D
+# advances encode four decimal digits, which CatQuest reads through GetFont.
+_READY_FONT_TEMPLATE = base64.b64decode(
+    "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"
+)
+
+def _load_native_ready_font() -> bytes:
+    candidates = []
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    if bundled_root:
+        candidates.append(Path(bundled_root) / "native_assets" / "catquest-ready.b64")
+    candidates.append(Path(__file__).resolve().parent / "native_assets" / "catquest-ready.b64")
+    candidates.append(Path(__file__).resolve().parents[1] / "lasthavens-addon-manager" / "vendor" / "catquest-ready.ttf")
+    for candidate in candidates:
+        try:
+            if candidate.suffix == ".b64":
+                body = base64.b64decode(candidate.read_text(encoding="ascii"))
+            else:
+                body = candidate.read_bytes()
+            if len(body) == 1588 and body[:4] == b"\x00\x01\x00\x00":
+                return body
+        except (OSError, ValueError):
+            pass
+    return _READY_FONT_TEMPLATE
+
+
+_READY_FONT_TEMPLATE = _load_native_ready_font()
 
 
 def detect_ui_language() -> str:
@@ -154,9 +191,11 @@ EN_TEXT = {
     "игра закрыта или свёрнута; жду следующий запуск": "the game was closed or minimized; waiting for the next launch",
     "игра не найдена; жду запуска...": "no supported game found; waiting for launch...",
     "CatQuest обновлён; выполните /reload в игре": "CatQuest was updated; run /reload in the game",
+    "аддоны обновлены; выполните /reload в игре": "addons were updated; run /reload in the game",
     "воспроизведение остановлено": "playback stopped",
     "companion остановлен": "companion stopped",
     "авто-гибрид остановлен": "automatic hybrid stopped",
+    "Lasthavens: аддоны установлены или обновлены; перезапустите игровой клиент или выберите AddOns → Reload game": "Lasthavens: addons were installed or updated; restart the game client or choose AddOns → Reload game",
     "поддержка": "support",
     "текущая версия аддона": "current addon version",
     "корень обычного WoW с Interface\\AddOns": "ordinary WoW root with Interface\\AddOns",
@@ -190,6 +229,8 @@ def localize_text(text: str) -> str:
         (r"^ошибка: (.*)$", lambda m: f"error: {localize_text(m.group(1))}"),
         (r"^CatQuest (.+) уже актуален$", lambda m: f"CatQuest {m.group(1)} is up to date"),
         (r"^CatQuest обновлён до (.+) \((\d+) файлов\)$", lambda m: f"CatQuest updated to {m.group(1)} ({m.group(2)} files)"),
+        (r"^(.+) (.+) уже актуален$", lambda m: f"{m.group(1)} {m.group(2)} is up to date"),
+        (r"^(.+) обновлён до (.+) \((\d+) файлов\)$", lambda m: f"{m.group(1)} updated to {m.group(2)} ({m.group(3)} files)"),
         (r"^некорректный API URL: (.+)$", lambda m: f"invalid API URL: {m.group(1)}"),
         (r"^сервер недоступен: (.+)$", lambda m: f"server unavailable: {m.group(1)}"),
         (r"^сервер вернул не JSON \(HTTP (\d+)\)$", lambda m: f"the server returned non-JSON data (HTTP {m.group(1)})"),
@@ -199,8 +240,12 @@ def localize_text(text: str) -> str:
         (r"^дубликат файла в архиве: (.+)$", lambda m: f"duplicate file in the archive: {m.group(1)}"),
         (r"^в архиве нет (.+)\.toc$", lambda m: f"the archive has no {m.group(1)}.toc"),
         (r"^не удалось скачать CatQuest: HTTP (\d+)$", lambda m: f"could not download CatQuest: HTTP {m.group(1)}"),
+        (r"^не удалось скачать (.+): HTTP (\d+)$", lambda m: f"could not download {m.group(1)}: HTTP {m.group(2)}"),
         (r"^не удалось обновить (.+): файл занят\. Закройте WoW и повторите$", lambda m: f"could not update {m.group(1)}: the file is in use; close WoW and try again"),
         (r"^SHA-256 ZIP CatQuest не совпал с release$", lambda m: "the CatQuest ZIP SHA-256 does not match the release"),
+        (r"^SHA-256 ZIP (.+) не совпал с release$", lambda m: f"the {m.group(1)} ZIP SHA-256 does not match the release"),
+        (r"^размер ZIP (.+) не совпал с release$", lambda m: f"the {m.group(1)} ZIP size does not match the release"),
+        (r"^у (.+) в release нет версии или URL$", lambda m: f"the {m.group(1)} release has no version or URL"),
         (r"^установлен (.+) \((\d+) файлов\)$", lambda m: f"installed {m.group(1)} ({m.group(2)} files)"),
         (r"^скачана дорожка (\d+) (.+)$", lambda m: f"downloaded track {m.group(1)} {m.group(2)}"),
         (r"^пропуск (\d+) (.+): (.+)$", lambda m: f"skipped {m.group(1)} {m.group(2)}: {m.group(3)}"),
@@ -220,6 +265,8 @@ def localize_text(text: str) -> str:
         (r"^аудиопроигрыватель: (.+)$", lambda m: f"audio player: {m.group(1)}"),
         (r"^не удалось подготовить (.+): (.+); повтор через 10 с$", lambda m: f"could not prepare {m.group(1)}: {m.group(2)}; retrying in 10 s"),
         (r"^проверка обновления CatQuest не выполнена: (.+)$", lambda m: f"CatQuest update check failed: {m.group(1)}"),
+        (r"^проверка обновления аддонов не выполнена: (.+)$", lambda m: f"addon update check failed: {m.group(1)}"),
+        (r"^(.+) не опубликован в release; пропуск$", lambda m: f"{m.group(1)} is not published in the release; skipping"),
         (r"^для квеста (\d+) нет текста или дорожки$", lambda m: f"no text or track is available for quest {m.group(1)}"),
         (r"^дорожка (\d+) пока не готова; повторите request позже$", lambda m: f"track {m.group(1)} is not ready; run request again later"),
         (r"^--(.+) должен быть положительным$", lambda m: f"--{m.group(1)} must be positive"),
@@ -243,6 +290,13 @@ def localize_text(text: str) -> str:
 
 def log(message: str) -> None:
     print(f"[CatQuest] {localize_text(message)}", flush=True)
+
+
+def log_lasthavens_reload_hint() -> None:
+    log(
+        "Lasthavens: аддоны установлены или обновлены; "
+        "перезапустите игровой клиент или выберите AddOns → Reload game"
+    )
 
 
 def installed_addon_version(addons_dir: Path | None = None) -> str:
@@ -361,6 +415,17 @@ def _visible_windows() -> list[tuple[int, int, bool]]:
     return result
 
 
+def _window_title(hwnd: int) -> str:
+    """Return a top-level window title for process-path fallback detection."""
+
+    length = _user32.GetWindowTextLengthW(hwnd)
+    if length <= 0:
+        return ""
+    buffer = ctypes.create_unicode_buffer(length + 1)
+    _user32.GetWindowTextW(hwnd, buffer, len(buffer))
+    return buffer.value
+
+
 def _client_rect(hwnd: int) -> tuple[int, int, int, int] | None:
     """Return the physical client-area rectangle on the desktop."""
 
@@ -377,6 +442,42 @@ def _client_rect(hwnd: int) -> tuple[int, int, int, int] | None:
     if width < PIXEL_COLS * PIXEL_CELL or height < PIXEL_ROWS * PIXEL_CELL:
         return None
     return int(point.x), int(point.y), width, height
+
+
+def restart_lasthavens(target: RunningGame) -> None:
+    """Restart Lasthavens after an addon or Desktop patch has changed."""
+
+    executable = target.executable
+    if not executable.is_file():
+        candidates = [
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Programs"
+            / "lasthavens-desktop"
+            / "Lasthavens.exe",
+            Path(os.environ.get("PROGRAMFILES", ""))
+            / "Lasthavens"
+            / "Lasthavens.exe",
+        ]
+        executable = next((candidate for candidate in candidates if candidate.is_file()), executable)
+    if not executable.is_file():
+        raise ClientError(f"не найден исполняемый файл Lasthavens для перезапуска: {executable}")
+
+    log("Lasthavens: изменения аддонов применены; перезапускаю клиент")
+    subprocess.run(
+        ["taskkill", "/PID", str(target.pid), "/T", "/F"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+        timeout=15,
+    )
+    time.sleep(1.0)
+    subprocess.Popen(
+        [str(executable)],
+        cwd=str(executable.parent),
+        close_fds=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    log("Lasthavens: клиент запущен заново; жду новое окно")
 
 
 def _wow_root_for_executable(executable: Path) -> Path | None:
@@ -416,15 +517,26 @@ def detect_running_game(args: argparse.Namespace) -> RunningGame | None:
             continue
         seen_pids.add(pid)
         executable = _process_executable(pid)
-        if not executable:
-            continue
-        name = executable.name.lower()
-        if name == "lasthavens.exe":
+        name = executable.name.lower() if executable else ""
+        title = _window_title(hwnd).strip().casefold()
+        is_lasthavens = name == "lasthavens.exe" or (
+            not executable and title in {"lasthavens", "lasthavens desktop"}
+        )
+        if is_lasthavens:
             root = configured_lh
             if not root.is_dir() or not (root / "AddOns").is_dir():
                 continue
-            candidate = RunningGame("lasthavens", pid, hwnd, executable, root, root / "AddOns")
+            candidate = RunningGame(
+                "lasthavens",
+                pid,
+                hwnd,
+                executable or Path("Lasthavens.exe"),
+                root,
+                root / "AddOns",
+            )
         else:
+            if not executable:
+                continue
             root = _wow_root_for_executable(executable)
             if not root:
                 continue
@@ -505,6 +617,89 @@ def write_atomic(path: Path, data: bytes | str) -> None:
         except OSError:
             pass
         raise
+
+
+def _native_asset_path(name: str) -> Path | None:
+    candidates = []
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    if bundled_root:
+        candidates.append(Path(bundled_root) / "native_assets" / name)
+    candidates.append(Path(__file__).resolve().parent / "native_assets" / name)
+    return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
+def _asar_read(path: Path) -> tuple[dict[str, bytes], bytes]:
+    body = path.read_bytes()
+    _pickle_length, header_size, _json_size, json_string_size = struct.unpack_from("<4I", body, 0)
+    header = json.loads(body[16 : 16 + json_string_size].decode("utf-8"))
+    data_start = 8 + header_size
+    files: dict[str, bytes] = {}
+
+    def visit(node: dict[str, Any], prefix: str = "") -> None:
+        for name, entry in node.get("files", {}).items():
+            logical = f"{prefix}/{name}" if prefix else name
+            if "files" in entry:
+                visit(entry, logical)
+            else:
+                start = data_start + int(entry["offset"])
+                files[logical] = body[start : start + int(entry["size"])]
+
+    visit(header)
+    return files, body[:8]
+
+
+def _asar_write(files: dict[str, bytes]) -> bytes:
+    entries: dict[str, Any] = {}
+    offset = 0
+    for logical, data in files.items():
+        block_size = 4 * 1024 * 1024
+        blocks = [
+            hashlib.sha256(data[start : start + block_size]).hexdigest()
+            for start in range(0, len(data), block_size)
+        ]
+        entries[logical] = {
+            "size": len(data),
+            "integrity": {
+                "algorithm": "SHA256",
+                "hash": hashlib.sha256(data).hexdigest(),
+                "blockSize": block_size,
+                "blocks": blocks,
+            },
+            "offset": str(offset),
+        }
+        offset += len(data)
+    header = {"files": entries}
+    encoded = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    json_size = (4 + len(encoded) + 3) & ~3
+    header_size = 4 + json_size
+    prefix = struct.pack("<4I", 4, header_size, json_size, len(encoded))
+    return prefix + encoded + b"\0" * (json_size - 4 - len(encoded)) + b"".join(files.values())
+
+
+def patch_lasthavens_desktop(executable: Path) -> bool:
+    """Install the native protocol in Lasthavens once, keeping a rollback copy."""
+
+    main_asset = _native_asset_path("lasthavens-main.js")
+    app_asar = executable.parent / "resources" / "app.asar"
+    if main_asset is None or not app_asar.is_file():
+        return False
+    try:
+        files, _ = _asar_read(app_asar)
+        current = files.get("main.js", b"")
+        replacement = main_asset.read_bytes()
+        if current == replacement:
+            return False
+        if b"nativeManifestLines" not in replacement:
+            raise ClientError("встроенный патч Lasthavens Desktop повреждён")
+        backup = app_asar.with_name("app.asar.pre-catquest-native")
+        if not backup.exists():
+            shutil.copy2(app_asar, backup)
+        files["main.js"] = replacement
+        write_atomic(app_asar, _asar_write(files))
+        log("Lasthavens Desktop: установлен localhost-мост; перезапустите клиент")
+        return True
+    except (OSError, ValueError, KeyError, struct.error, json.JSONDecodeError) as error:
+        raise ClientError(f"не удалось установить патч Lasthavens Desktop: {error}") from error
 
 
 def read_json(path: Path, fallback: Any) -> Any:
@@ -638,8 +833,16 @@ def addon_version(addons_dir: Path, folder: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def release_addon(api: Api, addons_dir: Path, channel: str, force: bool) -> bool:
-    release = api.json("/api/v1/release", channel=channel)
+def release_addon(
+    api: Api,
+    addons_dir: Path,
+    channel: str,
+    force: bool,
+    folder: str = ADDON_FOLDER,
+    optional: bool = False,
+    release: dict[str, Any] | None = None,
+) -> bool:
+    release = release or api.json("/api/v1/release", channel=channel)
     entries = release.get("addons")
     if not isinstance(entries, list):
         raise ClientError("в release нет списка addons")
@@ -648,35 +851,59 @@ def release_addon(api: Api, addons_dir: Path, channel: str, force: bool) -> bool
             item
             for item in entries
             if isinstance(item, dict)
-            and str(item.get("folder", "")).lower() == ADDON_FOLDER.lower()
+            and str(item.get("folder", "")).lower() == folder.lower()
         ),
         None,
     )
     if not entry:
-        raise ClientError("релиз не содержит аддон CatQuest")
+        if optional:
+            log(f"{folder} не опубликован в release; пропуск")
+            return False
+        raise ClientError(f"релиз не содержит аддон {folder}")
     version = str(entry.get("version", "")).strip()
     url = str(entry.get("url", "")).strip()
     if not version or not url:
-        raise ClientError("у CatQuest в release нет версии или URL")
-    current = addon_version(addons_dir, ADDON_FOLDER)
+        raise ClientError(f"у {folder} в release нет версии или URL")
+    current = addon_version(addons_dir, folder)
     if not force and current and same_or_newer(current, version):
-        log(f"CatQuest {current} уже актуален")
+        log(f"{folder} {current} уже актуален")
         return False
     parsed = urllib.parse.urlparse(urllib.parse.urljoin(api.origin + "/", url))
     if parsed.scheme + "://" + parsed.netloc != api.origin or not parsed.path.startswith("/downloads/"):
         raise ClientError("release содержит небезопасный URL аддона")
     status, _, archive = api.get(parsed.path, **dict(urllib.parse.parse_qsl(parsed.query)))
     if status != 200:
-        raise ClientError(f"не удалось скачать CatQuest: HTTP {status}")
+        raise ClientError(f"не удалось скачать {folder}: HTTP {status}")
     if entry.get("bytes") is not None and len(archive) != int(entry["bytes"]):
-        raise ClientError("размер ZIP CatQuest не совпал с release")
+        raise ClientError(f"размер ZIP {folder} не совпал с release")
     expected_sha = str(entry.get("sha256", "")).lower()
     if expected_sha and sha256(archive) != expected_sha:
-        raise ClientError("SHA-256 ZIP CatQuest не совпал с release")
-    files = extract_single_addon(archive, ADDON_FOLDER)
-    count = install_addon(addons_dir, ADDON_FOLDER, files)
-    log(f"CatQuest обновлён до {version} ({count} файлов)")
+        raise ClientError(f"SHA-256 ZIP {folder} не совпал с release")
+    files = extract_single_addon(archive, folder)
+    count = install_addon(addons_dir, folder, files)
+    log(f"{folder} обновлён до {version} ({count} файлов)")
     return True
+
+
+def update_managed_addons(
+    api: Api, addons_dir: Path, channel: str, force: bool
+) -> bool:
+    """Install/update the core addon and the optional PvPMeter addon."""
+
+    release = api.json("/api/v1/release", channel=channel)
+    changed = release_addon(
+        api, addons_dir, channel, force, folder=ADDON_FOLDER, release=release
+    )
+    changed = release_addon(
+        api,
+        addons_dir,
+        channel,
+        force,
+        folder=PVP_FOLDER,
+        optional=True,
+        release=release,
+    ) or changed
+    return changed
 
 
 def track_key(quest_id: int, quest_type: str) -> str:
@@ -818,6 +1045,46 @@ def server_toc() -> str:
             "",
         ]
     )
+
+
+def native_bridge_lua(locale_name: str) -> str:
+    """Capabilities for the localhost transport; no quest list is needed."""
+
+    locale_name = normalize_locale(locale_name)
+    return "\n".join(
+        [
+            "-- Generated by CatQuest Hybrid. The patched Lasthavens Desktop uses localhost transport.",
+            "CatQuest335_LocalMode = nil",
+            "LasthavensAddonManagerLocalMode = nil",
+            "CatQuest335_BridgeReady = {",
+            '    mode = "desktop",',
+            "    native = 1,",
+            "    locale = \"%s\"," % locale_name,
+            "    prefetchSignal = 2,",
+            "    prefetchSlots = 64,",
+            "    fontReady = 1,",
+            "    readyMetrics = 2,",
+            "    waitingFont = 1,",
+            "    browserAudio = 0,",
+            "    indexAvailable = true,",
+            "    q = {},",
+            "    d = {},",
+            "    b = {},",
+            "}",
+            "CatQuest335_BridgeReady.pvpFileMode = 1",
+            'CatQuest335_BridgeReady.pvpTransport = "file"',
+            "PvPMeterBridgeReady = CatQuest335_BridgeReady",
+            "",
+        ]
+    )
+
+
+def install_native_bridge(addons_dir: Path, locale_name: str) -> Path:
+    server_dir = addons_dir / SERVER_FOLDER
+    server_dir.mkdir(parents=True, exist_ok=True)
+    write_atomic(server_dir / f"{SERVER_FOLDER}.toc", server_toc().encode("utf-8"))
+    write_atomic(server_dir / "Bridge.lua", native_bridge_lua(locale_name).encode("utf-8"))
+    return server_dir
 
 
 def download_track(
@@ -1092,7 +1359,7 @@ def command_sync(args: argparse.Namespace) -> int:
     _, addons_dir = resolve_target_dirs(args)
     api = Api(args.api, args.timeout)
     if not args.no_addon_update:
-        release_addon(api, addons_dir, args.channel, args.force)
+        update_managed_addons(api, addons_dir, args.channel, args.force)
     server_dir = addons_dir / SERVER_FOLDER
     sync_tracks(api, server_dir, normalize_locale(args.locale), args.books, args.force, args.limit)
     log("готово. Перезагрузите игру или выполните /reload")
@@ -1146,12 +1413,77 @@ def command_watch(args: argparse.Namespace) -> int:
         return 0
 
 
-def install_companion_addon(addons_dir: Path) -> int:
+def _companion_source_candidates() -> list[Path]:
+    source_candidates: list[Path] = []
+    # PyInstaller extracts a one-file executable into a temporary _MEI... dir.
+    # Keep the explicit _MEIPASS lookup so the bridge also works when the
+    # imported module's __file__ points somewhere else in a future bootloader.
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    if bundled_root:
+        source_candidates.append(Path(bundled_root) / "companion_addon")
+    source_candidates.append(Path(__file__).resolve().parent / "companion_addon")
+    # This is useful for an unpacked/portable build where the addon is shipped
+    # next to the executable instead of being embedded into the one-file exe.
+    try:
+        source_candidates.append(Path(sys.executable).resolve().parent / "companion_addon")
+    except OSError:
+        pass
+    return source_candidates
+
+
+def _companion_source_dir() -> Path | None:
+    """Locate the bundled companion addon in source and packaged builds."""
+
+    source_candidates = _companion_source_candidates()
+    return next(
+        (candidate for candidate in source_candidates if candidate.is_dir()),
+        None,
+    )
+
+
+def native_companion_bridge_lua(locale_name: str) -> str:
+    """Make the always-loaded companion addon advertise Desktop native mode."""
+
+    locale_name = normalize_locale(locale_name)
+    return "\n".join(
+        [
+            "-- Generated by CatQuest Hybrid. Lasthavens Desktop uses localhost transport.",
+            "CatQuest335Companion = nil",
+            "CatQuest335_CompanionReady = nil",
+            "CatQuest335_LocalMode = nil",
+            "LasthavensAddonManagerLocalMode = nil",
+            "CatQuest335_BridgeReady = {",
+            '    mode = "desktop",',
+            "    native = 1,",
+            '    locale = "%s",' % locale_name,
+            "    prefetchSignal = 2,",
+            "    prefetchSlots = 64,",
+            "    fontReady = 1,",
+            "    readyMetrics = 2,",
+            "    waitingFont = 1,",
+            "    browserAudio = 0,",
+            "    indexAvailable = true,",
+            "    q = {},",
+            "    d = {},",
+            "    b = {},",
+            "}",
+            "CatQuest335_BridgeReady.pvpFileMode = 1",
+            'CatQuest335_BridgeReady.pvpTransport = "file"',
+            "PvPMeterBridgeReady = CatQuest335_BridgeReady",
+            "",
+        ]
+    )
+
+
+def install_companion_addon(
+    addons_dir: Path, native: bool = False, locale_name: str = "ruRU"
+) -> int:
     """Install the small pixel-bridge addon shipped with this client."""
 
-    source_dir = Path(__file__).resolve().parent / "companion_addon"
-    if not source_dir.is_dir():
-        raise ClientError(f"не найдены файлы {COMPANION_FOLDER}: {source_dir}")
+    source_dir = _companion_source_dir()
+    if source_dir is None:
+        searched = "; ".join(str(candidate) for candidate in _companion_source_candidates())
+        raise ClientError(f"не найдены файлы {COMPANION_FOLDER}: {searched}")
     files = [path for path in source_dir.rglob("*") if path.is_file()]
     if not files:
         raise ClientError(f"пустой пакет {COMPANION_FOLDER}")
@@ -1159,13 +1491,35 @@ def install_companion_addon(addons_dir: Path) -> int:
     try:
         for source in files:
             relative = source.relative_to(source_dir)
-            write_atomic(target / relative, source.read_bytes())
+            data = source.read_bytes()
+            if native and relative.name.casefold() == "bridge.lua":
+                data = native_companion_bridge_lua(locale_name).encode("utf-8")
+            write_atomic(target / relative, data)
     except PermissionError as error:
         raise ClientError(
             f"не удалось установить {COMPANION_FOLDER}: файл занят или нет прав"
         ) from error
     log(f"установлен {COMPANION_FOLDER} ({len(files)} файлов)")
     return len(files)
+
+
+def managed_addon_signature(addons_dir: Path) -> str:
+    """Hash the small files whose changes require a Lasthavens reload."""
+
+    digest = hashlib.sha256()
+    files = (
+        addons_dir / COMPANION_FOLDER / "Bridge.lua",
+        addons_dir / COMPANION_FOLDER / "CatQuestCompanion.toc",
+        addons_dir / SERVER_FOLDER / f"{SERVER_FOLDER}.toc",
+        addons_dir / SERVER_FOLDER / "Bridge.lua",
+    )
+    for path in files:
+        digest.update(str(path.relative_to(addons_dir)).replace("\\", "/").encode("utf-8"))
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b"<missing>")
+    return digest.hexdigest()
 
 
 def load_companion_dependencies() -> tuple[Any, Any]:
@@ -1187,16 +1541,20 @@ def validate_companion_options(args: argparse.Namespace) -> None:
 
 
 def prepare_companion_target(
-    api: Api, args: argparse.Namespace, addons_dir: Path
-) -> Path:
+    api: Api, args: argparse.Namespace, addons_dir: Path, native: bool = False
+) -> tuple[Path, bool]:
     global CURRENT_ADDONS_DIR
     CURRENT_ADDONS_DIR = addons_dir
+    before = managed_addon_signature(addons_dir)
+    changed = False
     if not args.no_addon_update:
-        release_addon(api, addons_dir, args.channel, args.force)
-    install_companion_addon(addons_dir)
+        changed = update_managed_addons(api, addons_dir, args.channel, args.force)
+    install_companion_addon(addons_dir, native=native, locale_name=args.locale)
     server_dir = addons_dir / SERVER_FOLDER
     server_dir.mkdir(parents=True, exist_ok=True)
-    return server_dir
+    if native:
+        install_native_bridge(addons_dir, args.locale)
+    return server_dir, changed or before != managed_addon_signature(addons_dir)
 
 
 def _screen_pixel(frame: Any, x: int, y: int) -> tuple[int, int, int]:
@@ -1355,6 +1713,10 @@ def companion_cache_path(server_dir: Path, message: dict[str, Any]) -> Path:
     locale = str(message["locale"])
     if message["kind"] == "quest":
         name = f'{message["quest_id"]}_{message["quest_type"]}.ogg'
+    elif message["kind"] == "narration":
+        book_hash = str(message.get("book_hash", "")).lower()
+        variant = str(message.get("variant", ""))
+        name = f"{book_hash}{('_' + variant) if variant else ''}.ogg"
     else:
         raw = "\x00".join(
             str(message.get(key, ""))
@@ -1418,6 +1780,25 @@ def fetch_companion_audio(
                 raise ClientError(str(current.get("error") or f"сервер завершил запрос статусом {state}"))
             if state == "ready":
                 continue
+        elif message["kind"] == "narration":
+            variant = str(message.get("variant", ""))
+            status, content_type, body = api.get(
+                f'/api/v1/book/{message["book_hash"]}',
+                client=CLIENT_VERSION,
+                locale=message["locale"],
+                variant=variant or "x",
+                wait=min(20.0, remaining, max(0.0, wait)),
+            )
+            if status == 200 and _is_audio(content_type, body):
+                write_atomic(destination, body)
+                return destination
+            payload = _json_body(body)
+            if status == 404 or payload.get("status") in {"missing", "failed", "limited"}:
+                raise ClientError(
+                    str(payload.get("error") or payload.get("reason") or f"рассказ недоступен (HTTP {status})")
+                )
+            if status not in {202, 204}:
+                raise ClientError(str(payload.get("error") or f"сервер ответил HTTP {status}"))
         else:
             status, content_type, body = api.get(
                 "/api/v1/gossip",
@@ -1441,6 +1822,326 @@ def fetch_companion_audio(
                 raise ClientError(str(payload.get("error") or f"сервер ответил HTTP {status}"))
         time.sleep(min(3.0, max(0.2, deadline - time.monotonic())))
     raise ClientError("истёк таймаут генерации дорожки")
+
+
+def ogg_duration_seconds(body: bytes) -> float:
+    """Read the last OGG granule position without importing an audio codec."""
+
+    if len(body) < 64 or body[:4] != b"OggS":
+        return 0.0
+    try:
+        header_size = 27 + body[26]
+        if body[header_size] != 1:
+            return 0.0
+        sample_rate = struct.unpack_from("<I", body, header_size + 12)[0]
+        if sample_rate <= 0:
+            return 0.0
+        last = 0
+        offset = 0
+        while True:
+            at = body.find(b"OggS", offset)
+            if at < 0 or at + 27 > len(body):
+                break
+            last = struct.unpack_from("<Q", body, at + 6)[0]
+            offset = at + 4
+        return last / sample_rate if last > 0 else 0.0
+    except (IndexError, struct.error):
+        return 0.0
+
+
+def ready_font_for_duration(seconds: float) -> bytes:
+    """Return the CatQuest readiness font with its four digits encoded."""
+
+    deciseconds = max(0, min(9999, int(math.ceil(max(0.0, seconds) * 10.0))))
+    digits = f"{deciseconds:04d}"
+    body = bytearray(_READY_FONT_TEMPLATE)
+    offsets = (404, 408, 412, 416)
+    units_per_em = 2048
+    for offset, digit in zip(offsets, digits):
+        struct.pack_into(">H", body, offset, (int(digit) + 1) * units_per_em)
+
+    def checksum(start: int, length: int) -> int:
+        value = 0
+        for at in range(start, start + length, 4):
+            value = (value + struct.unpack_from(">I", body, at)[0]) & 0xFFFFFFFF
+        return value
+
+    struct.pack_into(">I", body, 112, checksum(400, 28))
+    struct.pack_into(">I", body, 196, 0)
+    struct.pack_into(">I", body, 196, (0xB1B0AFBA - checksum(0, len(body))) & 0xFFFFFFFF)
+    return bytes(body)
+
+
+def pad_native_audio(body: bytes) -> bytes:
+    """Make the fixed-slot file match the size declared in Desktop's manifest."""
+
+    if len(body) >= NATIVE_AUDIO_SIZE:
+        return body
+    return body + b"\0" * (NATIVE_AUDIO_SIZE - len(body))
+
+
+class NativeBridgeState:
+    """Localhost transport used by the patched Lasthavens Desktop main process."""
+
+    def __init__(self, api: Api, server_dir: Path, timeout: float, wait: float, pygame_module: Any) -> None:
+        self.api = api
+        self.server_dir = server_dir
+        self.timeout = max(120.0, timeout)
+        self.wait = wait
+        self.pygame = pygame_module
+        self.lock = threading.RLock()
+        self.playback_lock = threading.RLock()
+        self.slots: dict[int, dict[str, Any]] = {}
+        self.jobs: set[tuple[Any, ...]] = set()
+        self.played_slots: set[int] = set()
+        self.audio_ready = False
+        self.server: ThreadingHTTPServer | None = None
+
+    def _message(self, quest_id: int, quest_type: str, locale_name: str, volume: float = 1.0) -> dict[str, Any]:
+        return {
+            "kind": "quest",
+            "quest_id": quest_id,
+            "quest_type": quest_type,
+            "locale": locale_name,
+            "npc_id": 0,
+            "npc_gender": "",
+            "title": "Quest",
+            "text": "",
+            "volume": max(0.0, min(1.0, float(volume))),
+        }
+
+    def submit(self, slot: int, quest_id: int, quest_type: str, locale_name: str, volume: float = 1.0) -> None:
+        message = self._message(quest_id, quest_type, locale_name, volume)
+        key = (locale_name, quest_id, quest_type)
+        with self.lock:
+            self.slots[slot] = message
+            self.played_slots.discard(slot)
+            if key in self.jobs:
+                return
+            destination = companion_cache_path(self.server_dir, message)
+            if destination.is_file() and destination.stat().st_size > 0:
+                return
+            self.jobs.add(key)
+        log(f"нативный запрос: {quest_id} {quest_type} {locale_name} slot={slot}")
+        threading.Thread(target=self._fetch, args=(key, message), name="CatQuestNativeFetch", daemon=True).start()
+
+    def submit_narration(
+        self,
+        slot: int,
+        book_hash: str,
+        variant: str,
+        locale_name: str,
+        volume: float = 1.0,
+    ) -> None:
+        message = {
+            "kind": "narration",
+            "book_hash": book_hash.lower(),
+            "variant": variant if variant in {"m", "f"} else "",
+            "locale": locale_name,
+            "volume": max(0.0, min(1.0, float(volume))),
+        }
+        key = (locale_name, "narration", message["book_hash"], message["variant"])
+        with self.lock:
+            self.slots[slot] = message
+            self.played_slots.discard(slot)
+            if key in self.jobs:
+                return
+            destination = companion_cache_path(self.server_dir, message)
+            if destination.is_file() and destination.stat().st_size > 0:
+                return
+            self.jobs.add(key)
+        suffix = f'_{message["variant"]}' if message["variant"] else ""
+        log(f'нативный запрос narration: {message["book_hash"]}{suffix} {locale_name} slot={slot}')
+        threading.Thread(target=self._fetch, args=(key, message), name="CatQuestNativeFetch", daemon=True).start()
+
+    def _fetch(self, key: tuple[Any, ...], message: dict[str, Any]) -> None:
+        try:
+            fetch_companion_audio(self.api, self.server_dir, message, self.timeout, self.wait)
+            if message["kind"] == "narration":
+                suffix = f'_{message["variant"]}' if message.get("variant") else ""
+                log(f'нативная дорожка готова narration: {message["book_hash"]}{suffix}')
+            else:
+                log(f"нативная дорожка готова: {message['quest_id']} {message['quest_type']}")
+        except ClientError as error:
+            log_error(f"нативная озвучка не готова: {error}", self.server_dir.parent)
+        finally:
+            with self.lock:
+                self.jobs.discard(key)
+
+    def _slot_file(self, slot: int) -> Path | None:
+        with self.lock:
+            message = self.slots.get(slot)
+        if not message:
+            return None
+        destination = companion_cache_path(self.server_dir, message)
+        return destination if destination.is_file() and destination.stat().st_size > 0 else None
+
+    def ready_font(self, slot: int) -> bytes | None:
+        destination = self._slot_file(slot)
+        if destination is None:
+            # A valid zero-duration font tells CatQuest to keep waiting, while
+            # still avoiding a missing-file cache entry in the game client.
+            return ready_font_for_duration(0.0)
+        try:
+            body = destination.read_bytes()
+        except OSError:
+            return ready_font_for_duration(0.0)
+        return ready_font_for_duration(ogg_duration_seconds(body))
+
+    def audio(self, slot: int) -> bytes | None:
+        destination = self._slot_file(slot)
+        if destination is None:
+            return None
+        with self.lock:
+            message = self.slots.get(slot) or {}
+        self._play_once(slot, destination, float(message.get("volume", 1.0)))
+        try:
+            return pad_native_audio(destination.read_bytes())
+        except OSError:
+            return None
+
+    def stop(self) -> None:
+        with self.playback_lock:
+            try:
+                self.pygame.mixer.music.stop()
+            except Exception:
+                pass
+            self.played_slots.clear()
+
+    def _play_once(self, slot: int, destination: Path, volume: float) -> None:
+        with self.playback_lock:
+            if slot in self.played_slots:
+                return
+            self.played_slots.add(slot)
+            if not self.audio_ready:
+                log_error("нативный аудиопроигрыватель не готов", self.server_dir.parent)
+                return
+            try:
+                self.pygame.mixer.music.stop()
+                self.pygame.mixer.music.load(str(destination))
+                self.pygame.mixer.music.set_volume(max(0.0, min(1.0, volume)))
+                self.pygame.mixer.music.play()
+                log(f"нативное воспроизведение: {destination.name} slot={slot}")
+            except Exception as error:
+                self.played_slots.discard(slot)
+                log_error(f"нативное воспроизведение не запущено: {error}", self.server_dir.parent)
+
+    def start(self) -> None:
+        state = self
+        try:
+            self.pygame.mixer.init()
+            self.pygame.mixer.music.set_volume(1.0)
+            self.audio_ready = True
+            log("нативный аудиопроигрыватель pygame готов")
+        except Exception as error:
+            self.audio_ready = False
+            log_error(f"нативный аудиопроигрыватель недоступен: {error}", self.server_dir.parent)
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "CatQuestNativeBridge/1"
+
+            def _send(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            def _json(self, status: int, payload: dict[str, Any]) -> None:
+                self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json")
+
+            def do_OPTIONS(self) -> None:  # noqa: N802
+                self.send_response(204)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.end_headers()
+
+            def do_POST(self) -> None:  # noqa: N802
+                if self.path == "/v1/stop":
+                    state.stop()
+                    self._json(200, {"ok": True})
+                    return
+                if self.path not in {"/v1/quest-marker", "/v1/narration-marker"}:
+                    self._json(404, {"ok": False, "error": "not found"})
+                    return
+                try:
+                    length = min(int(self.headers.get("Content-Length", "0")), 4096)
+                    payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                    slot = int(payload.get("slot", 0))
+                    locale_name = normalize_locale(str(payload.get("locale", "")))
+                    volume = float(payload.get("volume", 1.0))
+                    if not 0.0 <= volume <= 1.0:
+                        raise ValueError("invalid volume")
+                    if self.path == "/v1/quest-marker":
+                        quest_id = int(payload.get("quest_id", 0))
+                        quest_type = str(payload.get("quest_type", "")).upper()
+                        if not (1 <= slot <= 512 and 0 < quest_id < 10_000_000):
+                            raise ValueError("invalid slot or quest")
+                        if quest_type not in QUEST_TYPES:
+                            raise ValueError("invalid quest type")
+                        state.submit(slot, quest_id, quest_type, locale_name, volume)
+                    else:
+                        book_hash = str(payload.get("hash", "")).lower()
+                        variant = str(payload.get("variant", ""))
+                        if not (1 <= slot <= 512 and re.fullmatch(r"[0-9a-f]{8}", book_hash)):
+                            raise ValueError("invalid slot or narration hash")
+                        if variant not in {"", "m", "f"}:
+                            raise ValueError("invalid narration variant")
+                        state.submit_narration(slot, book_hash, variant, locale_name, volume)
+                    self._json(202, {"ok": True, "slot": slot})
+                except (ClientError, ValueError, TypeError, UnicodeError, json.JSONDecodeError) as error:
+                    self._json(400, {"ok": False, "error": str(error)})
+
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/health":
+                    self._json(200, {"ok": True, "transport": "localhost", "port": NATIVE_BRIDGE_PORT})
+                    return
+                ready = re.fullmatch(r"/v1/ready/(\d+)(?:/\d+)?(?:\.ttf)?", self.path)
+                if ready:
+                    slot = int(ready.group(1))
+                    if not 1 <= slot <= 512:
+                        self._send(404, b"", "application/octet-stream")
+                        return
+                    font = state.ready_font(slot)
+                    if font is None:
+                        self._send(404, b"", "application/octet-stream")
+                    else:
+                        self._send(200, font, "font/ttf")
+                    return
+                audio = re.fullmatch(r"/v1/audio/(\d+)", self.path)
+                if audio:
+                    slot = int(audio.group(1))
+                    body = state.audio(slot) if 1 <= slot <= 512 else None
+                    if body is None:
+                        self._send(404, b"", "audio/ogg")
+                    else:
+                        self._send(200, body, "audio/ogg")
+                    return
+                self._json(404, {"ok": False, "error": "not found"})
+
+            def log_message(self, _format: str, *_args: Any) -> None:
+                return
+
+        self.server = ThreadingHTTPServer((NATIVE_BRIDGE_HOST, NATIVE_BRIDGE_PORT), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, name="CatQuestNativeHttp", daemon=True).start()
+        log(f"нативный мост localhost:{NATIVE_BRIDGE_PORT} запущен")
+
+    def close(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        with self.playback_lock:
+            try:
+                self.pygame.mixer.music.stop()
+                self.pygame.mixer.quit()
+            except Exception:
+                pass
 
 
 class CompanionPlayer:
@@ -1525,7 +2226,9 @@ def command_companion(args: argparse.Namespace) -> int:
         raise ClientError("--x и --y не могут быть отрицательными")
     _, addons_dir = resolve_target_dirs(args)
     api = Api(args.api, args.timeout)
-    server_dir = prepare_companion_target(api, args, addons_dir)
+    server_dir, _ = prepare_companion_target(api, args, addons_dir)
+    if args.lasthavens_dir:
+        log_lasthavens_reload_hint()
     mss, pygame = load_companion_dependencies()
 
     player = CompanionPlayer(api, server_dir, args.timeout, args.wait, pygame)
@@ -1569,7 +2272,7 @@ def command_companion(args: argparse.Namespace) -> int:
 
 
 def command_hybrid(args: argparse.Namespace) -> int:
-    """Wait for a supported game and run the companion against its active window."""
+    """Run the native Lasthavens bridge and retain pixels only for ordinary WoW."""
 
     validate_companion_options(args)
     if args.poll <= 0:
@@ -1579,6 +2282,7 @@ def command_hybrid(args: argparse.Namespace) -> int:
     api = Api(args.api, args.timeout)
     mss, pygame = load_companion_dependencies()
     player: CompanionPlayer | None = None
+    native: NativeBridgeState | None = None
     active_key: tuple[str, int, str] | None = None
     decoder = CompanionDecoder()
     last_wait_log = 0.0
@@ -1594,6 +2298,10 @@ def command_hybrid(args: argparse.Namespace) -> int:
                     if player is not None:
                         player.close()
                         player = None
+                    if native is not None:
+                        native.close()
+                        native = None
+                    if player is not None or native is not None or active_key is not None:
                         active_key = None
                         decoder = CompanionDecoder()
                         log("игра закрыта или свёрнута; жду следующий запуск")
@@ -1608,10 +2316,25 @@ def command_hybrid(args: argparse.Namespace) -> int:
                     if player is not None:
                         player.close()
                         player = None
+                    if native is not None:
+                        native.close()
+                        native = None
+                    desktop_patch_changed = False
                     try:
-                        server_dir = prepare_companion_target(api, args, target.addons_dir)
-                        player = CompanionPlayer(api, server_dir, args.timeout, args.wait, pygame)
-                        player.start()
+                        desktop_patch_changed = (
+                            patch_lasthavens_desktop(target.executable)
+                            if target.kind == "lasthavens"
+                            else False
+                        )
+                        server_dir, target_addons_changed = prepare_companion_target(
+                            api, args, target.addons_dir, native=target.kind == "lasthavens"
+                        )
+                        if target.kind == "lasthavens":
+                            native = NativeBridgeState(api, server_dir, args.timeout, args.wait, pygame)
+                            native.start()
+                        else:
+                            player = CompanionPlayer(api, server_dir, args.timeout, args.wait, pygame)
+                            player.start()
                     except (ClientError, OSError) as error:
                         log_error(
                             f"не удалось подготовить {target.kind}: {error}; повтор через 10 с",
@@ -1627,27 +2350,52 @@ def command_hybrid(args: argparse.Namespace) -> int:
                         if args.no_addon_update
                         else now + args.update_interval
                     )
+                    restart_required = target.kind == "lasthavens" and (
+                        target_addons_changed or desktop_patch_changed
+                    )
+                    if restart_required and not args.no_auto_restart:
+                        if native is not None:
+                            native.close()
+                            native = None
+                        restart_lasthavens(target)
+                        active_key = None
+                        time.sleep(0.5)
+                        continue
+                    if restart_required:
+                        log_lasthavens_reload_hint()
                     label = "Lasthavens Desktop" if target.kind == "lasthavens" else "обычный WoW"
                     log(f"обнаружен {label}: {target.executable}")
 
-                if player is None:
+                if player is None and native is None:
                     time.sleep(0.25)
                     continue
                 if now >= next_update_at:
                     try:
-                        changed = release_addon(
+                        changed = update_managed_addons(
                             api, target.addons_dir, args.channel, args.force
                         )
-                        install_companion_addon(target.addons_dir)
+                        install_companion_addon(
+                            target.addons_dir,
+                            native=target.kind == "lasthavens",
+                            locale_name=args.locale,
+                        )
+                        if native is not None:
+                            install_native_bridge(target.addons_dir, args.locale)
                         if changed:
-                            log("CatQuest обновлён; выполните /reload в игре")
+                            if target.kind == "lasthavens":
+                                log_lasthavens_reload_hint()
+                            else:
+                                log("аддоны обновлены; выполните /reload в игре")
                     except (ClientError, OSError) as error:
                         log_error(
-                            f"проверка обновления CatQuest не выполнена: {error}",
+                            f"проверка обновления аддонов не выполнена: {error}",
                             target.addons_dir,
                         )
                     finally:
                         next_update_at = now + args.update_interval
+                if native is not None:
+                    time.sleep(0.25)
+                    continue
                 bounds = _client_rect(target.hwnd)
                 if bounds is None:
                     time.sleep(0.25)
@@ -1681,6 +2429,8 @@ def command_hybrid(args: argparse.Namespace) -> int:
     finally:
         if player is not None:
             player.close()
+        if native is not None:
+            native.close()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1761,6 +2511,11 @@ def build_parser() -> argparse.ArgumentParser:
     hybrid.add_argument("--channel", choices=("stable", "beta"), default="stable")
     hybrid.add_argument("--force", action="store_true")
     hybrid.add_argument("--no-addon-update", action="store_true")
+    hybrid.add_argument(
+        "--no-auto-restart",
+        action="store_true",
+        help="не перезапускать Lasthavens после обновления аддонов",
+    )
     hybrid.add_argument("--wait", type=float, default=20.0, help=localize_text("ожидание одного запроса gossip"))
     hybrid.add_argument("--cell", type=int, default=PIXEL_CELL, help=localize_text("размер пиксельной клетки"))
     hybrid.add_argument("--fps", type=float, default=60.0, help=localize_text("частота чтения экрана"))

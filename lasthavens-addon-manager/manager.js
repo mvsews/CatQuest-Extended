@@ -24,10 +24,19 @@ const GAME_PAGES = Object.freeze({
   main: "https://lasthavens.com/play",
   alt: "https://alt.lasthavens.com/play",
 });
+// Only addons whose game-side bridge and release metadata support the
+// one-click check/update flow get the refresh control in their card.
+const ADDON_UPDATE_SUPPORT = new Set(["catquest", "pvpmeter"]);
 let library = await readLibrary(),
+  serverAddons = {},
+  serverCatalog = [],
   busy = false,
   messageKey = "",
   details = "";
+({ serverAddons = {} } = await chrome.storage.local.get("serverAddons"));
+if (!serverAddons || typeof serverAddons !== "object") serverAddons = {};
+const initialUpdateState = await readUpdateState();
+serverCatalog = Array.isArray(initialUpdateState.catalog) ? initialUpdateState.catalog : [];
 const pref = await chrome.storage.local.get(["language"]);
 await setLocale(pref.language || chrome.i18n.getUILanguage());
 const gamePagePref = await chrome.storage.local.get({ gamePage: "main" });
@@ -55,6 +64,58 @@ function download(addon) {
   link.download = addon.folder + ".zip";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function advertisedVersion(addon) {
+  const key = Object.keys(serverAddons).find(
+    (folder) => folder.toLowerCase() === addon.folder.toLowerCase(),
+  );
+  return key ? String(serverAddons[key] || "") : "";
+}
+function supportsAddonUpdates(folder) {
+  return ADDON_UPDATE_SUPPORT.has(String(folder || "").toLowerCase());
+}
+function hasAddonUpdate(addon) {
+  const version = advertisedVersion(addon);
+  return Boolean(version && compareVersions(version, addon.version || "0") > 0);
+}
+function catalogTitle(entry) {
+  const folder = String(entry?.folder || "");
+  if (folder.toLowerCase() === "catquest") return "CatQuest Extended";
+  if (folder.toLowerCase() === "pvpmeter") return "PvPMeter";
+  return entry?.title || folder;
+}
+function installedAddon(entry) {
+  return library.addons.find(
+    (addon) => addon.folder.toLowerCase() === String(entry?.folder || "").toLowerCase(),
+  );
+}
+function renderAddonCatalog() {
+  const list = $("#server-addon-list");
+  if (!list) return;
+  list.replaceChildren();
+  const entries = serverCatalog.filter((entry) => /^[A-Za-z0-9_-]+$/.test(entry?.folder || ""));
+  if (!entries.length) {
+    list.append(el("p", t("catalogEmpty"), "apply-note"));
+    return;
+  }
+  for (const entry of entries) {
+    const installed = installedAddon(entry);
+    const current = installed?.version || "";
+    const available = String(entry.version || "");
+    const newer = Boolean(installed && available && compareVersions(available, current) > 0);
+    const card = el("div", "", "catalog-card");
+    const info = el("div");
+    info.append(
+      el("strong", catalogTitle(entry)),
+      el("span", ` · ${entry.folder} · ${available || t("noVersion")}`, "meta"),
+    );
+    if (entry.bytes) info.append(el("p", formatSize(entry.bytes), "meta"));
+    const button = el("button", installed ? (newer ? t("catalogUpdate") : t("catalogInstalled")) : t("catalogInstall"));
+    button.disabled = busy || Boolean(installed && !newer);
+    button.onclick = () => installServerAddon(entry.folder);
+    card.append(info, button);
+    list.append(card);
+  }
 }
 async function commit(next) {
   library = await writeLibrary(next);
@@ -103,6 +164,18 @@ function render() {
         "meta",
       ),
     );
+    const tools = el("div", "", "card-tools");
+    if (supportsAddonUpdates(addon.folder)) {
+      const updateButton = el("button", "↻", "addon-update" + (hasAddonUpdate(addon) ? " available" : ""));
+      const availableVersion = advertisedVersion(addon);
+      updateButton.title = t(hasAddonUpdate(addon) ? "addonUpdateAvailable" : "addonCheckUpdate", {
+        version: availableVersion,
+      });
+      updateButton.setAttribute("aria-label", updateButton.title);
+      updateButton.disabled = busy;
+      updateButton.onclick = () => checkAddonUpdate(addon.folder);
+      tools.append(updateButton);
+    }
     const label = el("label", "", "switch-control");
     const input = el("input");
     input.type = "checkbox";
@@ -119,7 +192,8 @@ function render() {
       track,
       el("span", t(addon.enabled ? "enabled" : "disabled"), "switch-text"),
     );
-    row.append(title, label);
+    tools.append(label);
+    row.append(title, tools);
     card.append(row, el("p", t("hint"), "apply-note"));
     if (addon.notes) card.append(el("p", addon.notes));
     if (addon.warnings.length)
@@ -145,11 +219,53 @@ function render() {
     card.append(buttons);
     list.append(card);
   }
+  renderAddonCatalog();
   showMessage(messageKey, details);
   status();
   renderProbe();
   renderVoiceLocale();
   renderUpdates();
+}
+async function installServerAddon(folder) {
+  await action(async () => {
+    const result = await chrome.runtime.sendMessage({ kind: "install-addon", folder });
+    if (!result?.ok) {
+      showMessage("catalogInstallFailed", { error: result?.error || "unknown" });
+      return;
+    }
+    library = await readLibrary();
+    ({ serverAddons = {} } = await chrome.storage.local.get("serverAddons"));
+    const state = await readUpdateState();
+    serverCatalog = Array.isArray(state.catalog) ? state.catalog : serverCatalog;
+    showMessage(result.first ? "updatesAddonInstalled" : "updatesAddonUpdated", {
+      name: result.item.title || result.item.folder,
+      version: result.item.version,
+    });
+  });
+}
+async function checkAddonUpdate(folder) {
+  if (!supportsAddonUpdates(folder)) return;
+  await action(async () => {
+    const result = await chrome.runtime.sendMessage({ kind: "check-updates", force: true }).catch((error) => ({
+      error: String(error),
+    }));
+    ({ serverAddons = {} } = await chrome.storage.local.get("serverAddons"));
+    if (!serverAddons || typeof serverAddons !== "object") serverAddons = {};
+    library = await readLibrary();
+    const installed = (result?.installed || []).find(
+      (item) => item.folder?.toLowerCase() === folder.toLowerCase(),
+    );
+    if (installed) {
+      showMessage(installed.first ? "updatesAddonInstalled" : "updatesAddonUpdated", {
+        name: installed.title || installed.folder,
+        version: installed.version,
+      });
+    } else if (result?.error) {
+      showMessage("updatesOffline", { error: result.error });
+    } else {
+      showMessage("updatesChecked", { time: new Date().toLocaleString() });
+    }
+  });
 }
 async function status() {
   const { lastStatus: s } = await chrome.storage.session.get("lastStatus");
@@ -348,6 +464,7 @@ $("#play").onclick = () => chrome.tabs.create({ url: GAME_PAGES[gamePage] });
 // service worker; a newer extension is offered as a download.
 async function renderUpdates() {
   const state = await readUpdateState();
+  serverCatalog = Array.isArray(state.catalog) ? state.catalog : serverCatalog;
   const channel = await readUpdateChannel();
   const early = channel === "beta";
   const earlyInput = $("#early-updates");
@@ -360,7 +477,7 @@ async function renderUpdates() {
       : t("updatesNever"),
   ];
   const extension =
-    state.extension && compareVersions(state.extension.version, current) !== 0 ? state.extension : null;
+    state.extension && compareVersions(state.extension.version, current) > 0 ? state.extension : null;
   lines.unshift(t(early ? "updatesChannelBeta" : "updatesChannelStable"));
   if (state.error) lines.push(t("updatesOffline", { error: state.error }));
   else if (!extension) lines.push(t("updatesUpToDate", { version: current }));
@@ -372,9 +489,12 @@ async function renderUpdates() {
   $("#updates-status").textContent = lines.join(" ");
   $("#updates-extension").hidden = !extension;
   if (extension) {
-    $("#updates-extension-text").textContent = t("updatesExtension", { version: extension.version, current });
+    $("#updates-extension-text").textContent = t(early ? "updatesExtensionBeta" : "updatesExtension", {
+      version: extension.version, current,
+    });
     $("#updates-notes").textContent = extension.notes || "";
   }
+  renderAddonCatalog();
 }
 $("#early-updates").onchange = async (event) => {
   await chrome.storage.local.set({ earlyUpdates: Boolean(event.target.checked) });
@@ -416,7 +536,7 @@ async function renderAccount() {
   const { telemetry = {} } = await chrome.storage.local.get("telemetry");
   $("#account-code").textContent = telemetry.recoveryCode || t("accountNoCode");
   row.hidden = !telemetry.recoveryCode;
-  const { placesScope = "account" } = await chrome.storage.local.get("placesScope");
+  const { placesScope = "character" } = await chrome.storage.local.get("placesScope");
   $("#places-scope").value = placesScope === "character" ? "character" : "account";
 }
 $("#account-recovery").onclick = async () => {
@@ -464,6 +584,13 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     if (changes.probeLog) renderProbe();
   }
   if (area === "local" && (changes.voiceLocale || changes.voiceLocaleAuto)) renderVoiceLocale();
+  if (area === "local" && changes.serverAddons) {
+    serverAddons = changes.serverAddons.newValue && typeof changes.serverAddons.newValue === "object"
+      ? changes.serverAddons.newValue
+      : {};
+    if (!busy) render();
+  }
+  if (area === "local" && changes.updateState && !busy) render();
   if (area === "local" && changes.library && !busy) {
     library = await readLibrary();
     render();

@@ -62,6 +62,12 @@
   "exportZip": {
     "message": "Експорт ZIP"
   },
+  "addonCheckUpdate": {
+    "message": "Перевірити версію"
+  },
+  "addonUpdateAvailable": {
+    "message": "Оновити до {version}"
+  },
   "remove": {
     "message": "Видалити"
   },
@@ -223,6 +229,9 @@
   },
   "updatesExtension": {
     "message": "Доступна версія розширення з вибраного каналу: {version} (у вас {current})."
+  },
+  "updatesExtensionBeta": {
+    "message": "Доступна нова тестова версія розширення: {version} (у вас {current})."
   },
   "updatesHowTo": {
     "message": "Завантажте архів, розпакуйте його поверх теки розширення (із заміною файлів) і натисніть «Перезапустити розширення»."

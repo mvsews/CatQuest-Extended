@@ -19,15 +19,13 @@ def main() -> int:
     catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     places = catalog.get("places", [])
     errors: list[str] = []
-    source_keys = {(int(row["zone_id"]), int(row["area_id"])) for row in source}
-    catalog_keys = {(int(row["zone_id"]), int(row["area_id"])) for row in places}
-    if source_keys != catalog_keys:
-        errors.append(f"catalog keys differ from places.csv: source={len(source_keys)} catalog={len(catalog_keys)}")
-    if len(places) != len(source):
-        errors.append(f"catalog row count {len(places)} != places.csv row count {len(source)}")
-    seen: set[tuple[int, int]] = set()
+    source_keys = {(int(row["zone_id"]), row["zone"], int(row["area_id"]), row["subzone"]) for row in source}
+    catalog_keys = {(int(row["zone_id"]), row["zone"], int(row["area_id"]), row["subzone"]) for row in places}
+    if not source_keys.issubset(catalog_keys):
+        errors.append(f"catalog is missing {len(source_keys - catalog_keys)} places from places.csv")
+    seen: set[tuple[int, str, int, str]] = set()
     for row in places:
-        key = (int(row["zone_id"]), int(row["area_id"]))
+        key = (int(row["zone_id"]), row["zone"], int(row["area_id"]), row["subzone"])
         if key in seen:
             errors.append(f"duplicate place key {key}")
         seen.add(key)

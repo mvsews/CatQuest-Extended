@@ -108,9 +108,19 @@ if UISpecialFrames then
     table.insert(UISpecialFrames, "CatQuest335Feedback")
 end
 
+-- Keep dismissal in the standard top-right location.  The report form is
+-- already a dialog, so a second bottom "Cancel" action only adds clutter.
+form.close = CreateFrame("Button", nil, form, "UIPanelCloseButton")
+form.close:SetWidth(24)
+form.close:SetHeight(24)
+form.close:SetPoint("TOPRIGHT", form, "TOPRIGHT", -8, -8)
+form.close:SetScript("OnClick", function()
+    form:Hide()
+end)
+
 form.title = form:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 form.title:SetPoint("TOPLEFT", form, "TOPLEFT", 18, -18)
-form.title:SetWidth(304)
+form.title:SetWidth(270)
 form.title:SetJustifyH("LEFT")
 form.title:SetText(L.FB_TITLE)
 
@@ -174,17 +184,8 @@ end
 form.send = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 form.send:SetWidth(110)
 form.send:SetHeight(22)
-form.send:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -16, 14)
+form.send:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 16, 14)
 form.send:SetText(L.FB_SEND)
-
-form.cancel = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
-form.cancel:SetWidth(90)
-form.cancel:SetHeight(22)
-form.cancel:SetPoint("RIGHT", form.send, "LEFT", -6, 0)
-form.cancel:SetText(L.FB_CANCEL)
-form.cancel:SetScript("OnClick", function()
-    form:Hide()
-end)
 
 form.send:SetScript("OnClick", function()
     local payload = ns.FeedbackBytes(form.item, form.reason, form.note:GetText())

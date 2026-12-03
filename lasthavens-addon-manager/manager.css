@@ -83,6 +83,33 @@ button:hover {
   background: #19211c;
   border-radius: 12px;
 }
+.addon-catalog {
+  margin-top: 24px;
+}
+#server-addon-list {
+  display: grid;
+  gap: 8px;
+}
+.catalog-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid #354038;
+  background: #101412;
+  border-radius: 9px;
+}
+.catalog-card strong {
+  color: #eaf0e9;
+}
+.catalog-card .meta {
+  margin: 0;
+}
+.catalog-card button {
+  flex-shrink: 0;
+  padding: 8px 12px;
+}
 .voice-settings h2 {
   font-size: 18px;
 }
@@ -174,6 +201,24 @@ article {
   justify-content: space-between;
   align-items: center;
   gap: 20px;
+}
+.card-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.addon-update {
+  min-width: 42px;
+  padding: 7px 10px;
+  color: #c8d4c5;
+  font-size: 18px;
+  line-height: 1;
+}
+.addon-update.available {
+  background: #c4df8e;
+  border-color: #c4df8e;
+  color: #172210;
 }
 h2 {
   margin: 0;

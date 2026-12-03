@@ -1,9 +1,9 @@
 {
   "title": {
-    "message": "Менеджер аддонов"
+    "message": "Lasthavens Web Addon Manager"
   },
   "description": {
-    "message": "Локальные ZIP-аддоны для Lasthavens 3.3.5a."
+    "message": "Менеджер аддонов и веб-мост для Lasthavens 3.3.5a."
   },
   "importZip": {
     "message": "Импорт ZIP"
@@ -61,6 +61,12 @@
   },
   "exportZip": {
     "message": "Экспорт ZIP"
+  },
+  "addonCheckUpdate": {
+    "message": "Проверить версию"
+  },
+  "addonUpdateAvailable": {
+    "message": "Обновить до {version}"
   },
   "remove": {
     "message": "Удалить"
@@ -227,6 +233,9 @@
   "updatesExtension": {
     "message": "Доступна версия расширения из выбранного канала: {version} (у вас {current})."
   },
+  "updatesExtensionBeta": {
+    "message": "Доступна новая тестовая версия расширения: {version} (у вас {current})."
+  },
   "updatesHowTo": {
     "message": "Скачайте архив, распакуйте его поверх папки, куда ставили расширение (с заменой файлов), и нажмите «Перезапустить расширение»."
   },
@@ -235,6 +244,27 @@
   },
   "updatesReload": {
     "message": "Перезапустить расширение"
+  },
+  "catalogTitle": {
+    "message": "Аддоны с сервера"
+  },
+  "catalogHint": {
+    "message": "Установите или обновите аддон одной кнопкой. После этого перезагрузите страницу игры."
+  },
+  "catalogEmpty": {
+    "message": "Каталог ещё не загружен. Нажмите «Проверить обновления»."
+  },
+  "catalogInstall": {
+    "message": "Установить"
+  },
+  "catalogUpdate": {
+    "message": "Обновить"
+  },
+  "catalogInstalled": {
+    "message": "Установлено"
+  },
+  "catalogInstallFailed": {
+    "message": "Не удалось установить аддон: {error}"
   },
   "telemetryLabel": {
     "message": "Отправлять статистику, персонажа и ошибки"

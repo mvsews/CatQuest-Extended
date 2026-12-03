@@ -54,3 +54,29 @@ for(let i=0;i<20;i++)await Promise.resolve();
 assert.equal(read('ready-signal/8/2.ttf').status,200,'Page republishes a cached result without waiting for worker callbacks');
 assert.equal(pageEvents.filter(m=>m.kind==='voice-fetch').length,6,'Republishing must not download again');
 console.log('Blocked native worker: page fetch -> shared memory -> signal -> cached audio passed with zero incoming worker callbacks');
+const players=[];
+page.Blob=Blob;
+page.Audio=class {
+ constructor(url){this.url=url;this.plays=0;this.pauses=0;players.push(this)}
+ play(){this.plays++;return Promise.resolve()}
+ pause(){this.pauses++}
+};
+read('trace/10/34.ogg');read('trace/10/34.ogg');
+for(let i=0;i<20;i++)await Promise.resolve();
+assert.equal(players.length,1,'Repeated block reads must not restart browser audio');
+assert.equal(players[0].loop,false);
+read('trace/10/35.ogg');
+for(let i=0;i<20;i++)await Promise.resolve();
+assert.equal(players[0].pauses,1,'Stop targets the active browser recording');
+read('trace/9/34.ogg');
+for(let i=0;i<20;i++)await Promise.resolve();
+assert.equal(players.length,2);
+read('trace/8/34.ogg');
+for(let i=0;i<20;i++)await Promise.resolve();
+assert.equal(players.length,2,'Next Lua timer must not cut off the actual browser recording');
+players[1].onended();
+assert.equal(players.length,3,'Actual ended advances browser queue');
+players[2].onended();
+assert(pageEvents.some(m=>m.event?.type==='browser-ended'));
+assert(pageEvents.some(m=>m.event?.type==='browser-playing'));
+console.log('Browser playback: explicit start, duplicate suppression, stop and ended passed');

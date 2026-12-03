@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Lasthavens Addon Manager",
-  "version": "0.6.78",
+  "name": "Lasthavens Web Addon Manager",
+  "version": "0.6.117",
   "description": "__MSG_description__",
   "minimum_chrome_version": "121",
   "permissions": [
@@ -46,7 +46,9 @@
       ],
       "js": [
         "runtime-core.js",
-        "loader.js"
+        "loader.js",
+        "transport-probe.js",
+        "transport-panel.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"
@@ -71,7 +73,9 @@
     {
       "resources": [
         "vendor/catquest-ready.ttf",
-        "vendor/catquest-ready.json"
+        "vendor/catquest-ready.json",
+        "vendor/pvp-data.ttf",
+        "vendor/pvp-data.json"
       ],
       "matches": [
         "https://lasthavens.com/*",

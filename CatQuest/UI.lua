@@ -155,12 +155,19 @@ end)
 local function RefreshStopButton(item)
     if not head.stopButton then return end
     item = item or head.item
-    local channel = item and item.playChannel or ns.db.volumeChannel
+    local channel = item and item.playChannel or (ns.PlaybackChannel and ns.PlaybackChannel()) or ns.db.volumeChannel
     head.stopButton:SetText(channel == "Music" and L.BTN_STOP or L.BTN_CLEAR)
 end
 
 local function IsNarration(item)
     return item and (item.kind == "npcLore" or item.kind == "dungeon")
+end
+
+-- Place and book lore are also long-form narration. Keep their map/book
+-- portraits, but always keep the talking-head window available so the player
+-- can see and press Stop while native playback is running.
+local function NeedsHeadWindow(item)
+    return IsNarration(item) or (item and (item.kind == "book" or item.kind == "place"))
 end
 
 local function NarrationUnit(item)
@@ -278,7 +285,7 @@ function ns.ShowHead(item)
     head.bar:SetValue(0)
     head.bar:SetStatusBarColor(0.25, 0.68, 0.95, 0.9)
     head.timeText:SetText("0:00")
-    if ns.db.head ~= false or IsNarration(item) then
+    if ns.db.head ~= false or NeedsHeadWindow(item) then
         head:Show()
     end
     ns.ShowQueueStatus(#ns.state.queue)
@@ -300,7 +307,7 @@ function ns.ShowWaiting(item)
     RefreshStopButton(item)
     head.bar:Show()
     head.timeText:Show()
-    if (ns.db.showSubtitle or IsNarration(item)) and item.pages and item.pages[1] then
+    if (ns.db.showSubtitle or NeedsHeadWindow(item)) and item.pages and item.pages[1] then
         head.subtitle:SetText(item.pages[1])
     else
         head.subtitle:SetText(L.LOADING_VOICE)
@@ -309,7 +316,7 @@ function ns.ShowWaiting(item)
     head.bar:SetValue(0)
     head.bar:SetStatusBarColor(0.95, 0.78, 0.25, 0.9)
     head.timeText:SetText(L.LOADING)
-    if ns.db.head ~= false or IsNarration(item) then
+    if ns.db.head ~= false or NeedsHeadWindow(item) then
         head:Show()
     end
     head.queueText:SetText(QuestInfoLine(item, L.LOADING_SOUND))
@@ -329,7 +336,7 @@ end
 function ns.ShowDemand(item)
     PrepareWindow(item)
     RefreshStopButton(item)
-    if (ns.db.showSubtitle or IsNarration(item)) and item.pages and item.pages[1] then
+    if (ns.db.showSubtitle or NeedsHeadWindow(item)) and item.pages and item.pages[1] then
         head.subtitle:SetText(item.pages[1])
     else
         head.subtitle:SetText(L.DEMAND_INFO)
@@ -338,7 +345,7 @@ function ns.ShowDemand(item)
     -- bar would look frozen while the server is still preparing the audio.
     head.bar:Hide()
     head.timeText:Hide()
-    if ns.db.head ~= false or IsNarration(item) then
+    if ns.db.head ~= false or NeedsHeadWindow(item) then
         head:Show()
     end
     head.queueText:SetText(QuestInfoLine(item, L.DEMAND_INFO))
@@ -356,7 +363,7 @@ function ns.ShowNotice(item, text)
     head.bar:SetStatusBarColor(0.85, 0.3, 0.25, 0.9)
     head.timeText:SetText(L.NO_SOUND)
     head.queueText:SetText(QuestInfoLine(item, L.REPLAY_LATER))
-    if ns.db.head ~= false or IsNarration(item) then
+    if ns.db.head ~= false or NeedsHeadWindow(item) then
         head:Show()
     end
 end
@@ -404,7 +411,7 @@ function ns.ApplyWindowSettings()
     scale = math.max(0.6, math.min(1.5, scale))
     ns.db.scale = tonumber(string.format("%.2f", scale))
     head:SetScale(ns.db.scale)
-    local compact = ns.db.compact and not IsNarration(head.item)
+    local compact = ns.db.compact and not NeedsHeadWindow(head.item)
     head:SetHeight(compact and COMPACT_HEIGHT or FULL_HEIGHT)
     if compact then
         head.subtitle:Hide()
@@ -427,7 +434,7 @@ function ns.ResetWindowPosition()
 end
 
 function ns.SetSubtitle(text)
-    if IsNarration(head.item) or (ns.db.showSubtitle and not ns.db.compact) then
+    if NeedsHeadWindow(head.item) or (ns.db.showSubtitle and not ns.db.compact) then
         head.subtitle:SetText(text or "")
     else
         head.subtitle:SetText("")

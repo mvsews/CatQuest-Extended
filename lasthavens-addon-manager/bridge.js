@@ -473,13 +473,21 @@
 
   // Messages from the addon (CatQuest's SendBytes), half a byte per marker:
   // kind byte (1 character, 2 Lua error, 3 feedback, 4 place demand,
-  // 5 settings), length,
+  // 5 settings, 6 quest vote, 7 quest lifecycle, 8 quest impression,
+  // 11 optional PvPMeter statistics), length,
   // payload, checksum.
-  const WHO_NIBBLES = 512, WHO_SLOTS = 3;
+  // Marker filenames are cached by the browser game for the page lifetime.
+  // PvPMeter manual uploads can use more than three batches, so the bridge
+  // must accept the same larger pool as CatQuest's Lua sender.
+  const WHO_NIBBLES = 512, WHO_SLOTS = 8;
+  // PvPMeter owns a separate marker namespace. It must not share the native
+  // file-cache keys used by CatQuest's who/error transport.
+  const PVP_MARKER_NIBBLES = 512, PVP_MARKER_SLOTS = 8;
   // Half bytes per slot as read; a slot is decoded when reads stop for a while.
   // Positions not read again keep the last value: on a relog the game skips
   // files it has read before, and those held the same half byte.
   const whoNibbles = new Map(), whoTimers = new Map();
+  const pvpNibbles = new Map(), pvpTimers = new Map();
   let whoLast = "";
   const utf8 = (bytes) => {
     try {
@@ -488,12 +496,12 @@
       return null;
     }
   };
-  const decodeMessage = (slot) => {
-    const nibbles = whoNibbles.get(slot) || [];
+  const decodeMessage = (slot, store = whoNibbles, maxNibbles = WHO_NIBBLES) => {
+    const nibbles = store.get(slot) || [];
     const byte = (k) => (nibbles[2 * k] === undefined || nibbles[2 * k + 1] === undefined
       ? -1 : nibbles[2 * k] * 16 + nibbles[2 * k + 1]);
     const kind = byte(0), length = byte(1);
-    if (kind < 1 || kind > 6 || length < 1 || length + 3 > WHO_NIBBLES / 2) return null;
+    if (kind < 1 || kind > 11 || length < 1 || length + 3 > maxNibbles / 2) return null;
     const bytes = [];
     for (let k = 0; k < length + 3; k++) {
       const b = byte(k);
@@ -554,6 +562,118 @@
       }
       return message;
     }
+    if (kind === 7) {
+      if (payload.length !== 14 || ![1, 2, 3, 4].includes(payload[4]) ||
+          payload[5] < 1 || payload[5] > VOICE_LOCALES.length) return null;
+      const quest = ((payload[0] * 256 + payload[1]) * 256 + payload[2]) * 256 + payload[3];
+      if (!Number.isInteger(quest) || quest <= 0 || quest >= 1e7) return null;
+      return {
+        kind: "quest-lifecycle",
+        quest,
+        status: ["", "accepted", "completed", "abandoned", "removed"][payload[4]],
+        locale: VOICE_LOCALES[payload[5] - 1] || "",
+        event_id: payload.slice(6).map((b) => b.toString(16).padStart(2, "0")).join(""),
+      };
+    }
+    if (kind === 8) {
+      if (payload.length < 19 || payload[4] < 1 || payload[4] > VOICE_LOCALES.length ||
+          payload[5] > 31) return null;
+      const quest = ((payload[0] * 256 + payload[1]) * 256 + payload[2]) * 256 + payload[3];
+      if (!Number.isInteger(quest) || quest <= 0 || quest >= 1e7) return null;
+      const message = {
+        kind: "quest-impression", quest, flags: payload[5],
+        locale: VOICE_LOCALES[payload[4] - 1] || "",
+        event_id: payload.slice(6, 14).map((b) => b.toString(16).padStart(2, "0")).join(""),
+        submitted_at: payload.slice(14, 18).reduce((a, b) => a * 256 + b, 0),
+      };
+      const actorLength = payload[18];
+      const body = payload.slice(19);
+      if (actorLength > 0) {
+        if (actorLength < 12 || actorLength > body.length) return null;
+        const actor = body.slice(0, actorLength), raw = utf8(actor.slice(0, -8));
+        if (raw === null || !raw.endsWith("\t")) return null;
+        const [realm, name, extra] = raw.slice(0, -1).split("\t");
+        if (!realm || !name || extra !== undefined) return null;
+        message.character = { realm, name,
+          guid: "0x" + actor.slice(-8).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase() };
+        message.note = utf8(body.slice(actorLength));
+      } else {
+        message.note = utf8(body);
+      }
+      if (message.note === null || message.note.length > 240 ||
+          (message.flags === 0 && message.note.trim() === "")) return null;
+      return message;
+    }
+    if (kind === 11) {
+      // Optional PvPMeter report. The current character identity is already
+      // known to the extension from kind 1, so the compact payload only
+      // carries the server label, numeric PvP values and exact GS observations
+      // collected from visible players. Observation names and guilds are
+      // included when the game client exposes them; a missing guild is empty.
+      const text = utf8(payload);
+      if (text === null || text.length > 240) return null;
+      const fields = text.split("\t");
+      // v1 legacy: 7 fields without observations, or 8 with observations.
+      // v1 live: 9 fields (response slot + alias), or 10 with observations.
+      const v4 = fields[0] === "v4";
+      const v3 = fields[0] === "v3" || v4;
+      if (!(v4 ? [15, 16] : v3 ? [14, 15] : [7, 8, 9, 10]).includes(fields.length) || !["v1", "v2", "v3", "v4"].includes(fields[0]) ||
+          (fields[0] === "v2" && fields.length < 9) || !/^[A-Za-z0-9._-]{1,32}$/.test(fields[1])) return null;
+      const names = ["gear_score", "max_health", "lifetime_kills", "weekly_honor", "session_honor"];
+      const stats = {};
+      for (let i = 0; i < names.length; i++) {
+        if (!/^\d{1,10}$/.test(fields[i + 2])) return null;
+        stats[names[i]] = Number(fields[i + 2]);
+      }
+      const observations = [];
+      let responseChannel = 0, responseAlias = 0, observationText = "";
+      if (fields.length >= 9) {
+        if (!/^\d{1,3}$/.test(fields[7]) || !/^\d{1,2}$/.test(fields[8])) return null;
+        responseChannel = Number(fields[7]);
+        responseAlias = Number(fields[8]);
+        if (responseChannel < 1 || responseChannel > (fields[0] !== "v1" ? 256 : 8) ||
+            responseAlias < 1 || responseAlias > (fields[0] !== "v1" ? 16 : 4)) return null;
+        observationText = fields.length === 10 ? fields[9] : "";
+      } else if (fields.length === 8) {
+        observationText = fields[7];
+      }
+      let compare;
+      if (v3) {
+        if (!/^\d{1,3}$/.test(fields[9]) || Number(fields[9]) > 255 ||
+            !/^\d{1,5}$/.test(fields[10]) || Number(fields[10]) > 10000 ||
+            !/^\d{1,3}$/.test(fields[11]) || Number(fields[11]) > 255) return null;
+        if (Number(fields[9]) > 0) stats.level = Number(fields[9]);
+        if (Number(fields[10]) > 0) {
+          if (!/^[^\x00-\x1f]{1,24}$/.test(fields[12]) || !/^[^\x00-\x1f]{1,48}$/.test(fields[13])) return null;
+          compare = {name:fields[12],realm:fields[13],gear_score:Number(fields[10]),level:Number(fields[11]) || undefined};
+        }
+        observationText = fields[v4 ? 15 : 14] || "";
+        if (v4 && !/^[01]$/.test(fields[14])) return null;
+      }
+      if (observationText !== "") {
+        const rows = observationText.split(";");
+        if (rows.length > 4) return null;
+        for (const row of rows) {
+          const parts = row.split(",");
+          if (![3, 5, 6].includes(parts.length) || !/^[A-Za-z_]{1,24}$/.test(parts[0]) ||
+              !/^\d{1,10}$/.test(parts[1]) || !/^\d{1,10}$/.test(parts[2])) return null;
+          if (parts.length >= 5 &&
+              (!/^[^\x00-\x1f,;]{1,24}$/.test(parts[3]) || !/^[^\x00-\x1f,;]{0,48}$/.test(parts[4]))) return null;
+          const gear_score = Number(parts[1]), max_health = Number(parts[2]);
+          if (parts.length === 6 && (!/^\d{1,3}$/.test(parts[5]) || Number(parts[5]) > 255)) return null;
+          if (!Number.isInteger(gear_score) || gear_score <= 0 || gear_score > 10000 ||
+              !Number.isInteger(max_health) || max_health <= 0 || max_health > 2000000000) return null;
+          observations.push({
+            name: parts.length >= 5 ? parts[3] : "",
+            guild: parts.length >= 5 ? parts[4] : "",
+            ...(parts.length === 6 && Number(parts[5]) > 0 ? {level:Number(parts[5])} : {}),
+            class: parts[0], gear_score, max_health, confidence: 1,
+          });
+        }
+      }
+      return { kind: "pvp-report", server: fields[1], stats, observations, compare, manual:v4 && fields[14] === "1", protocol: fields[0],
+        channel: responseChannel || undefined, alias: responseAlias || undefined };
+    }
     if (kind === 5) {
       // Window settings arrive before browser-game SavedVariables are written.
       // Each marker is a partial update merged with the account settings.
@@ -565,7 +685,9 @@
         if (rating) { settings.questRatings = rating[1] === "1"; continue; }
         const panel = /^panel=(0|1)$/.exec(field);
         if (panel) { settings.requestPanel = panel[1] === "1"; continue; }
-        const channel = /^channel=(Master|SFX|Music|Ambience)$/.exec(field);
+        const places = /^(?:places|p)=(0|1)$/.exec(field);
+        if (places) { settings.places = places[1] === "1"; continue; }
+        const channel = /^channel=(Auto|Master|SFX|Music|Ambience|Browser)$/.exec(field);
         if (channel) {
           settings.volumeChannel = channel[1];
           continue;
@@ -615,6 +737,23 @@
       })
       .catch(() => {});
   };
+  const forwardPvpReport = (message) => {
+    if (message?.kind !== "pvp-report") return;
+    // reportPvp waits for the signed server reply. Broadcast the profile
+    // into both the page and the game worker; no page reload is needed.
+    chrome.runtime.sendMessage(message).then((answer) => {
+      if (!answer?.ok || !answer.profile || !Number.isInteger(answer.channel)) return;
+      VOICE_CHANNEL.postMessage({
+        channel: VOICE_CHANNEL_NAME,
+        kind: "pvp-remote",
+        profile: answer.profile,
+        responseChannel: answer.channel,
+        responseAlias: Number.isInteger(answer.alias) ? answer.alias : 1,
+        acknowledged: answer.acknowledged === true,
+        protocol: message.protocol,
+      });
+    }).catch(() => {});
+  };
   const noteWho = (slot, pos, value) => {
     if (!whoNibbles.has(slot)) whoNibbles.set(slot, []);
     whoNibbles.get(slot)[pos] = value;
@@ -626,12 +765,26 @@
       else if (message?.kind === "error") forwardProbe({ type: "lua-error", error: message.text });
       else if (message?.kind === "feedback") chrome.runtime.sendMessage(message).catch(() => {});
       else if (message?.kind === "quest-vote") chrome.runtime.sendMessage(message).catch(() => {});
+      else if (message?.kind === "quest-impression") chrome.runtime.sendMessage(message).catch(() => {});
+      else if (message?.kind === "quest-lifecycle") chrome.runtime.sendMessage(message).catch(() => {});
       else if (message?.kind === "place-request") chrome.runtime.sendMessage(message).catch(() => {});
+      else if (message?.kind === "pvp-report") forwardPvpReport(message);
       else if (message?.kind === "addon-settings") {
+        window.postMessage({channel:VOICE_CHANNEL_NAME,kind:"browser-layout",settings:message.settings},location.origin);
         if (Object.prototype.hasOwnProperty.call(message.settings || {}, "requestPanel"))
           Panel.setVisible(message.settings.requestPanel === true);
         chrome.runtime.sendMessage({ kind: "addon-settings-save", settings: message.settings }).catch(() => {});
       }
+    }, 2500));
+  };
+  const notePvp = (slot, pos, value) => {
+    if (!pvpNibbles.has(slot)) pvpNibbles.set(slot, []);
+    pvpNibbles.get(slot)[pos] = value;
+    clearTimeout(pvpTimers.get(slot));
+    pvpTimers.set(slot, setTimeout(() => {
+      const message = decodeMessage(slot, pvpNibbles, PVP_MARKER_NIBBLES);
+      // Retain already read nibbles: the game may cache identical paths.
+      if (message?.kind === "pvp-report") forwardPvpReport(message);
     }, 2500));
   };
 
@@ -639,7 +792,31 @@
   const bridgeError = (where, error) =>
     forwardProbe({ type: "bridge-error", error: `${where}: ${String(error?.stack || error).slice(0, 180)}` });
 
+  let volumeSave = Promise.resolve();
   const handleVoiceRequest = async (request, reply) => {
+    if (request?.kind === "browser-theme" && ["gold","slate","violet"].includes(request.theme)) {
+      await chrome.storage.local.set({browserVoiceTheme:request.theme}); return;
+    }
+    if (request?.kind === "browser-volume") {
+      if (typeof request.volume === "number" && Number.isFinite(request.volume) && request.volume >= 0 && request.volume <= 1) {
+        volumeSave = volumeSave.catch(()=>{}).then(()=>chrome.storage.local.set({browserVoiceVolume:request.volume}));
+        await volumeSave;
+      }
+      return;
+    }
+    if (request?.kind === "browser-player-position") {
+      const position = request.position;
+      if (position === null) {
+        await chrome.storage.local.remove("browserPlayerPosition");
+      } else if (position && Number.isFinite(Number(position.left)) && Number.isFinite(Number(position.top))
+        && Math.abs(Number(position.left)) <= 10000 && Math.abs(Number(position.top)) <= 10000) {
+        await chrome.storage.local.set({ browserPlayerPosition: {
+          left: Math.round(Number(position.left)),
+          top: Math.round(Number(position.top)),
+        }});
+      }
+      return;
+    }
     if (request?.kind === "gossip-heard") { updateGossipHeard(request.key); return; }
     if (request?.kind === "contact-part") {
       // The background worker acknowledges only after durable storage. Retry
@@ -659,6 +836,18 @@
       }
       return;
     }
+    if (request?.kind === "pvp-file") {
+      const snapshot = request.snapshot;
+      if (snapshot && typeof snapshot === "object")
+        chrome.runtime.sendMessage({ kind: "pvp-file", snapshot }).catch(() => {});
+      return;
+    }
+    if (request?.kind === "pvp") {
+      const slot = Number(request.slot), pos = Number(request.pos), value = Number(request.value);
+      if (slot >= 1 && slot <= PVP_MARKER_SLOTS && pos >= 0 && pos < PVP_MARKER_NIBBLES && value >= 0 && value < 16)
+        notePvp(slot, pos, value);
+      return;
+    }
     if (request?.kind === "who") {
       // Who plays, half a byte at a time (runtime-core.js); background.js
       // sends it to the server unless statistics are off.
@@ -673,6 +862,11 @@
     }
     if (request?.kind === "places-reset") {
       updateHeard(() => []);
+      window.postMessage({
+        channel: VOICE_CHANNEL_NAME,
+        kind: "places-heard-update",
+        heard: [],
+      }, location.origin);
       chrome.runtime.sendMessage({ kind: "places-heard-reset" }).catch(() => {});
       return;
     }
@@ -687,6 +881,7 @@
       return;
     }
     if (request?.kind === "addon-settings") {
+      window.postMessage({channel:VOICE_CHANNEL_NAME,kind:"browser-layout",settings:request.settings},location.origin);
       chrome.runtime.sendMessage({ kind: "addon-settings-import", settings: request.settings }).catch(() => {});
       return;
     }
@@ -725,6 +920,23 @@
     handleVoiceRequest(event.data, (response) =>
       VOICE_CHANNEL.postMessage(response),
     ).catch((error) => bridgeError(event.data?.kind || "request", error));
+  });
+
+  // Character identity can arrive after the initial Bridge.lua payload. The
+  // background worker then sends the correct character-scoped heard list back
+  // to this tab so the running game can use it without F5/relogin.
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.kind !== "places-heard-update" || !Array.isArray(message.heard)) return;
+    const heard = message.heard
+      .filter((hash) => /^[0-9a-f]{8}$/.test(String(hash)))
+      .map(String)
+      .slice(-HEARD_MAX);
+    updateHeard(() => heard);
+    window.postMessage({
+      channel: VOICE_CHANNEL_NAME,
+      kind: "places-heard-update",
+      heard,
+    }, location.origin);
   });
 
   window.addEventListener("message", (event) => {
@@ -837,23 +1049,44 @@
       out += list.slice(i, i + 24).map((hash) => `[\"${hash}\"]=true`).join(",") + ",\n";
     return out + "}";
   };
+  const readyPlaces = (places) => {
+    const zones = new Map();
+    for (const row of Array.isArray(places) ? places : []) {
+      if (!Array.isArray(row) || row.length !== 3) continue;
+      const zone = String(row[0] || "").trim();
+      const subzone = String(row[1] || "").trim();
+      const hash = String(row[2] || "").toLowerCase();
+      if (!zone || !subzone || !/^[0-9a-f]{8}$/.test(hash) || zone.length > 80 || subzone.length > 80) continue;
+      if (!zones.has(zone)) zones.set(zone, new Map());
+      zones.get(zone).set(subzone, hash);
+    }
+    const lua = (value) => `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n")}"`;
+    let out = "p = {\n";
+    for (const [zone, aliases] of [...zones].sort((a, b) => a[0].localeCompare(b[0]))) {
+      out += `[${lua(zone)}] = {`;
+      for (const [subzone, hash] of [...aliases].sort((a, b) => a[0].localeCompare(b[0])))
+        out += `[${lua(subzone)}] = ${lua(hash)},`;
+      out += "},\n";
+    }
+    return out + "}";
+  };
   // locale: the language prepared for voicing on demand in this page load;
   // others: ready tracks of every other language, so after /cq lang without
   // F5 the addon knows what can play and what needs a reload; budgetOut: the
   // server's voicing budget was used up when the page loaded.
-  const readyLua = (locale, tracks, durations, books, budgetOut, readinessFont) => {
+  const readyLua = (locale, tracks, durations, books, places, budgetOut, readinessFont) => {
     if (!VOICE_LOCALES.includes(locale)) return "";
     // Signal 2 uses the dedicated prefetch marker paths. Signal 1 remains a
     // compatibility fallback for sessions where the readiness-font manifest
     // is unavailable, because those sessions do not contain /prefetch/*.
     const prefetchSignal = readinessFont?.body64 ? 2 : 1;
-    let out = `CatQuest335_BridgeReady = { contact = true, contactContext = true, voteContext = true, gossipOnce = true, clientTrace = 1, prefetchSignal = ${prefetchSignal}, ${readinessFont?.body64 ? "fontReady = 1, readyMetrics = 2, waitingFont = 1, " : ""} extVersion = "${chrome.runtime.getManifest().version}", contactPage = "${diagnosticSession}", locale = "${locale}", ` +
+    let out = `LasthavensAddonManagerLocalMode = nil\nCatQuest335_LocalMode = nil\nLasthavensAddonManagerBridgeReady = { browserAudio = 1, contact = true, contactContext = true, voteContext = true, gossipOnce = true, clientTrace = 1, prefetchSignal = ${prefetchSignal}, pvpFileMode = 0, pvpTransport = "marker", pvpResponseEnabled = 0, ${readinessFont?.body64 ? "fontReady = 1, readyMetrics = 2, waitingFont = 1, " : ""} extVersion = "${chrome.runtime.getManifest().version}", contactPage = "${diagnosticSession}", locale = "${locale}", ` +
       (budgetOut ? "budgetOut = true, " : "") +
-      readyBody(tracks?.[locale], durations?.[locale]) + ", " + readyBooks(books) + ", others = {\n";
+      readyBody(tracks?.[locale], durations?.[locale]) + ", " + readyBooks(books) + ", " + readyPlaces(places) + ", others = {\n";
     for (const other of VOICE_LOCALES)
       if (other !== locale && Array.isArray(tracks?.[other]) && tracks[other].length)
         out += `["${other}"] = { ` + readyBody(tracks[other], durations?.[other]) + " },\n";
-    return out + "} }\n";
+    return out + "} }\nLasthavensAddonManagerBridgeReady.pvpFileMode = 1\nLasthavensAddonManagerBridgeReady.pvpTransport = \"file\"\nPvPMeterBridgeReady = LasthavensAddonManagerBridgeReady\nCatQuest335_BridgeReady = LasthavensAddonManagerBridgeReady\n";
   };
   const heardLua = (heard) => {
     const list = (Array.isArray(heard) ? heard : []).filter((h) => /^[0-9a-f]{8}$/.test(h));
@@ -888,18 +1121,58 @@
     const rows = Object.entries(votes || {}).filter(([id, row]) => /^\d{1,7}$/.test(id) && +id > 0 && [1, -1].includes(row?.vote));
     return rows.length ? `CatQuest335_BridgeQuestVotes = { ${rows.slice(0, 2000).map(([id, row]) => `[${+id}]=${row.vote}`).join(",")} }\n` : "";
   };
-  const withBridge = (files, choice, ready, heard = "", ui = "", settings = {}, votes = {}, receipts = {}, gossipHeard = []) => {
+  const pvpLua = (pvp, pvpUpdate = {}) => {
+    if (!pvp || typeof pvp !== "object") pvp = {};
+    const stats = pvp.stats && typeof pvp.stats === "object" ? pvp.stats : {};
+    const values = ["gear_score", "max_health", "lifetime_kills", "weekly_honor", "session_honor", "arena_wins", "arena_losses", "level"];
+    const out = values
+      .filter((key) => Number.isInteger(Number(stats[key])) && Number(stats[key]) >= 0)
+      .map((key) => `["${key}"] = ${Math.floor(Number(stats[key]))}`);
+    const rank = pvp.rank && typeof pvp.rank === "object"
+      ? Object.entries(pvp.rank).filter(([key, value]) => /^[A-Za-z_]+$/.test(key) && Number.isInteger(Number(value)) && Number(value) > 0)
+          .map(([key, value]) => `["${key}"] = ${Math.floor(Number(value))}`).join(", ")
+      : "";
+    const usage = pvp.usage && typeof pvp.usage === "object"
+      ? Object.entries(pvp.usage).filter(([key, value]) => /^[A-Za-z_][A-Za-z_0-9]*$/.test(key) && Number.isInteger(Number(value)) && Number(value) >= 0)
+          .map(([key, value]) => `["${key}"] = ${Math.floor(Number(value))}`).join(", ")
+      : "";
+    const top = pvp.top && typeof pvp.top === "object"
+      ? Object.entries(pvp.top).filter(([key, rows]) => /^[A-Za-z_]+$/.test(key) && Array.isArray(rows))
+          .map(([key, rows]) => {
+            const cleanRows = rows.slice(0, 10).flatMap((row) => {
+              const rankValue = Number(row?.rank), value = Number(row?.value);
+              if (!Number.isInteger(rankValue) || rankValue < 1 ||
+                  !Number.isInteger(value) || value < 0 || typeof row?.name !== "string") return [];
+              return [`{ ["rank"] = ${rankValue}, ["name"] = ${luaString(row.name.slice(0, 24))}, ["value"] = ${value} }`];
+            });
+            return cleanRows.length ? `["${key}"] = { ${cleanRows.join(", ")} }` : "";
+          }).filter(Boolean).join(", ")
+      : "";
+    const available = typeof pvpUpdate?.available === "string" && /^\d+[.]\d+[.]\d+$/.test(pvpUpdate.available)
+      ? pvpUpdate.available
+      : "";
+    const updateText = available ? `PvPMeterUpdate = { ["available"] = ${luaString(available)} }\n` : "";
+    if (!out.length && !rank && !usage && !top) return updateText;
+    const strength = Object.entries(pvp.strength || {}).filter(([key, value]) =>
+      /^[a-z_]+$/.test(key) && value !== null && Number.isInteger(value) && value >= 0)
+      .map(([key,value]) => `["${key}"] = ${value}`).join(", ");
+    return updateText + `PvPMeterRemote = { ["strength"] = { ${strength} }, ["stats"] = { ${out.join(", ")} }, ["rank"] = { ${rank} }, ["usage"] = { ${usage} }, ["top"] = { ${top} }, ["server"] = ${luaString(pvp.server || "")}, ["realm"] = ${luaString(pvp.realm || "")}, ["name"] = ${luaString(pvp.name || "")} }\n`;
+  };
+  const withBridge = (files, choice, ready, heard = "", ui = "", settings = {}, votes = {}, receipts = {}, gossipHeard = [], pvp = {}, pvpUpdate = {}) => {
     const toc = Object.keys(files).find((p) => /^[^/]+\.toc$/i.test(p));
     const settingsText = settingsLua(settings);
+    const pvpText = pvpLua(pvp, pvpUpdate);
     const votesText = voteLua(votes);
     const received = Object.keys(receipts || {}).filter((id) => /^[0-9a-f]{16}$/.test(id)).slice(-500);
     const contactText = received.length ? `CatQuest335_BridgeContactReceived = { ${received.map((id)=>`["${id}"]=true`).join(",")} }\n` : "";
     const gossipKeys = (Array.isArray(gossipHeard) ? gossipHeard : []).filter((k)=>/^\d{1,7}:[a-z]{2}[A-Z]{2}:[0-9a-f]{16}$/.test(k)).slice(-20000);
     const gossipText = gossipKeys.length ? `CatQuest335_BridgeGossipHeard = {${gossipKeys.map((k)=>`["${k}"]=true`).join(",")}}\n` : "";
-    if ((!choice && !ready && !heard && !ui && !settingsText && !votesText && !gossipText) || !toc || files["Bridge.lua"]) return files;
+    if ((!choice && !ready && !heard && !ui && !settingsText && !votesText && !gossipText && !pvpText) || !toc) return files;
     const text = unb64(files[toc]);
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    const lines = text.replace(/\s*$/, "").split(/\r?\n/);
+    // An imported/exported addon may already contain an old generated
+    // bridge. Always refresh session capabilities, and load it exactly once.
+    const lines = text.replace(/\s*$/, "").split(/\r?\n/).filter(line => line.trim().toLowerCase() !== "bridge.lua");
     const first = lines.findIndex((line) => line.trim() && !line.trim().startsWith("#"));
     lines.splice(first < 0 ? lines.length : first, 0, "Bridge.lua");
     return {
@@ -910,6 +1183,7 @@
           (ui ? `CatQuest335_BridgeUI = "${ui}"\n` : "") +
           settingsText +
           votesText +
+          pvpText +
           contactText +
           gossipText +
           ready +
@@ -931,8 +1205,19 @@
       // The loader waits 10 s for the whole payload.
       new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
     ])
-      .then((r) => (r?.ok ? r : {}))
-      .catch(() => ({}));
+      .catch(() => null)
+      .then(async r => {
+        const key = `voiceIndexCache_${locale}`;
+        if (r?.ok && r.placeholderSize && Array.isArray(r.demand)) {
+          await chrome.storage.local.set({[key]:r}).catch(()=>{});
+          return r;
+        }
+        // A brief index timeout must not erase the bridge for this entire
+        // game session. Audio itself is still fetched on demand, never cached
+        // here. Locale-specific keys prevent cross-language catalogue reuse.
+        const cached = await chrome.storage.local.get(key).catch(()=>({}));
+        return cached[key]?.ok ? cached[key] : {};
+      });
 
   // Budget state for Bridge.lua; never holds the load up for long.
   const loadBudgetOut = () =>
@@ -959,11 +1244,11 @@
       .then((answer) => (answer?.ok && Array.isArray(answer.heard) ? answer.heard : []))
       .catch(() => []);
 
-  const loadReadinessFont = async () => {
+  const loadReadinessFont = async (name = "catquest-ready") => {
     try {
       const [binary, metadata] = await Promise.all([
-        fetch(chrome.runtime.getURL("vendor/catquest-ready.ttf")),
-        fetch(chrome.runtime.getURL("vendor/catquest-ready.json")),
+        fetch(chrome.runtime.getURL(`vendor/${name}.ttf`)),
+        fetch(chrome.runtime.getURL(`vendor/${name}.json`)),
       ]);
       if (!binary.ok || !metadata.ok) return null;
       const bytes = new Uint8Array(await binary.arrayBuffer()), info = await metadata.json();
@@ -972,38 +1257,62 @@
     } catch { return null; }
   };
   chrome.storage.local
-    .get(["library", "voiceLocale", "voiceLocaleAuto", "placesHeard", "uiLocale", "telemetry", "telemetryOff", "questVoteCache", "contactReceived", "gossipHeard"])
+    .get(["library", "voiceLocale", "voiceLocaleAuto", "placesHeard", "uiLocale", "telemetry", "telemetryOff", "questVoteCache", "contactReceived", "gossipHeard", "pvpRemote", "serverAddons", "browserVoiceVolume", "browserVoiceTheme", "browserPlayerPosition"])
     .then(async (stored) => {
+      if ((stored.library?.addons || []).some(a=>a.folder?.toLowerCase()==='pvpmeter')) {
+        const fresh = await Promise.race([
+          chrome.runtime.sendMessage({kind:'pvp-snapshot'}).catch(()=>null),
+          new Promise(resolve=>setTimeout(()=>resolve(null),1500)),
+        ]);
+        if(fresh?.profile) stored.pvpRemote=fresh.profile;
+      }
       Panel.setLanguage(panelLanguage(stored));
       const locale = voiceLocale(stored);
-      const [index, budgetOut, settings, heard, readinessFont] = await Promise.all([
-        loadVoiceIndex(locale), loadBudgetOut(), loadAddonSettings(), loadHeardPlaces(), loadReadinessFont(),
+      const [index, budgetOut, settings, heard, readinessFont, pvpFont] = await Promise.all([
+        loadVoiceIndex(locale), loadBudgetOut(), loadAddonSettings(), loadHeardPlaces(), loadReadinessFont(), loadReadinessFont("pvp-data"),
       ]);
-      return [stored, index, locale, budgetOut, settings, heard, readinessFont];
+      return [stored, index, locale, budgetOut, settings, heard, readinessFont, pvpFont];
     })
-    .then(([stored, index, locale, budgetOut, settings, heard, readinessFont]) => {
+    .then(([stored, index, locale, budgetOut, settings, heard, readinessFont, pvpFont]) => {
       Panel.setVisible(settings.requestPanel === true);
       const { library } = stored;
       const remoteTracks = index.tracks || {};
+      const remoteBooks = Array.isArray(index.books) ? index.books : index.books?.[locale] || [];
+      const remotePlaces = Array.isArray(index.places) ? index.places : index.places?.[locale] || [];
+      const pvpServerVersion = Object.entries(stored.serverAddons || {})
+        .find(([folder, version]) => folder.toLowerCase() === "pvpmeter" && /^\d+[.]\d+[.]\d+$/.test(String(version || "")))?.[1] || "";
       const lib = library || { revision: "empty", addons: [] };
       const enabled = lib.addons.filter((a) => a.enabled);
       payload = {
         runId: diagnosticSession,
         extensionVersion: chrome.runtime.getManifest().version,
+        browserLayout:settings,
+        browserTheme:["gold","slate","violet"].includes(stored.browserVoiceTheme) ? stored.browserVoiceTheme : "gold",
+        browserVoiceVolume: typeof stored.browserVoiceVolume === "number" && Number.isFinite(stored.browserVoiceVolume)
+          ? Math.max(0,Math.min(1,stored.browserVoiceVolume)) : 1,
+        browserPlayerPosition: stored.browserPlayerPosition && Number.isFinite(Number(stored.browserPlayerPosition.left))
+          && Number.isFinite(Number(stored.browserPlayerPosition.top))
+          ? { left: Number(stored.browserPlayerPosition.left), top: Number(stored.browserPlayerPosition.top) } : null,
         addonVersion: enabled.find((a) => a.folder.toLowerCase() === "catquest")?.version || "",
+        pvpEnabled: enabled.some((a) => ["pvpmeter", "wowtransporttest"].includes(a.folder.toLowerCase())),
+        pvpFileMode: true,
+        pvpTransport: "file",
+        pvpResponseEnabled: false,
+        pvpFont,
         revision: lib.revision,
         voiceApi: DEFAULT_VOICE_API,
         // The install number in voice URLs, so the server knows whose plays
         // they are; none with statistics off (the server counts a guest).
         player: !stored.telemetryOff && typeof stored.telemetry?.id === "string" ? stored.telemetry.id : "",
         clientVersion: "3.3.5a",
+        voiceLocale: locale,
         readinessFont,
         // Only CatQuest plays server tracks.
         remoteTracks: enabled.some((a) => a.folder.toLowerCase() === "catquest")
           ? remoteTracks
           : {},
         remoteBooks: enabled.some((a) => a.folder.toLowerCase() === "catquest")
-          ? index.books || []
+          ? remoteBooks
           : [],
         remoteGossip:
           enabled.some((a) => a.folder.toLowerCase() === "catquest") && index.gossipPlaceholderSize
@@ -1018,20 +1327,22 @@
         addons: enabled.map((a) => ({
           folder: a.folder,
           files:
-            a.folder.toLowerCase() === "catquest"
+            ["catquest", "pvpmeter"].includes(a.folder.toLowerCase())
               ? withBridge(
                   a.files,
                   voiceChoice(stored),
                   // Only with an on-demand list: without it nothing is voiced on demand.
-                  index.placeholderSize && Array.isArray(index.demand)
-                     ? readyLua(locale, remoteTracks, index.durations || {}, index.books || [], budgetOut, readinessFont)
-                    : "",
+                  readyLua(locale, remoteTracks, index.durations || {}, remoteBooks, remotePlaces, budgetOut, readinessFont) +
+                    (pvpFont ? `CatQuest335_BridgeReady.pvpLive = 2\nCatQuest335_BridgeReady.pvpCompare = 1\nCatQuest335_BridgeReady.pvpManual = 1\nCatQuest335_BridgeReady.pvpAlphabet = ${luaString(pvpFont.alphabet)}\n` : "") +
+                    `CatQuest335_BridgeReady.indexAvailable = ${index.placeholderSize && Array.isArray(index.demand) ? "true" : "false"}\n`,
                   heardLua(heard.length ? heard : stored.placesHeard),
                   uiChoice(stored),
                   settings,
                   stored.questVoteCache,
                   stored.contactReceived,
                   stored.gossipHeard,
+                  stored.pvpRemote,
+                  { available: String(pvpServerVersion || "") },
                 )
               : a.files,
         })),
@@ -1045,8 +1356,17 @@
   // Updates (updates.js): a newer extension is announced once per page load;
   // an addon updated while the game runs asks for a page reload.
   const loadedAt = Date.now();
+  const isNewerVersion = (candidate, current) => {
+    const a = String(candidate || "").split(/[^0-9]+/).filter(Boolean).map(Number);
+    const b = String(current || "").split(/[^0-9]+/).filter(Boolean).map(Number);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const delta = (a[i] || 0) - (b[i] || 0);
+      if (delta) return delta > 0;
+    }
+    return false;
+  };
   chrome.storage.local.get("updateState").then(({ updateState }) => {
-    if (updateState?.extension?.version)
+    if (isNewerVersion(updateState?.extension?.version, chrome.runtime.getManifest().version))
       Panel.notice("extension", "extensionUpdate", updateState.extension.version, 15000);
   });
   chrome.storage.onChanged.addListener((changes, area) => {

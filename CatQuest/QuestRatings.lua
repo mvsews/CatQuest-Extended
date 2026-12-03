@@ -17,7 +17,7 @@ for id, vote in pairs(CatQuest335_BridgeQuestVotes or {}) do
 end
 
 local frame = CreateFrame("Frame", "CatQuest335QuestRating", UIParent)
-frame:SetWidth(336); frame:SetHeight(244)
+frame:SetWidth(336); frame:SetHeight(276)
 frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -24, 180)
 frame:SetFrameStrata("DIALOG"); frame:SetToplevel(true)
 frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
@@ -40,7 +40,7 @@ frame.objective:SetPoint("TOPLEFT",frame.quest,"BOTTOMLEFT",0,-5)
 frame.objective:SetWidth(296);frame.objective:SetHeight(54)
 frame.objective:SetJustifyH("LEFT");frame.objective:SetJustifyV("TOP");frame.objective:SetWordWrap(true)
 frame.caption=frame:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
-frame.caption:SetPoint("BOTTOMLEFT",18,12);frame.caption:SetWidth(300)
+frame.caption:SetPoint("BOTTOMLEFT",18,72);frame.caption:SetWidth(300)
 frame.caption:SetJustifyH("LEFT")
 
 local function CanShow(manual)
@@ -122,6 +122,120 @@ function ns.SubmitQuestVote(vote)
     return true
 end
 
+local IMPRESSION_NOTE_MAX_BYTES = 200
+local function TrimImpressionNote(text)
+    text = string.gsub(tostring(text or ""), "^%s+", "")
+    text = string.gsub(text, "%s+", " ")
+    if string.len(text) <= IMPRESSION_NOTE_MAX_BYTES then return text end
+    local note = string.sub(text, 1, IMPRESSION_NOTE_MAX_BYTES)
+    while string.len(note) > 0 do
+        local last = string.byte(note, -1)
+        if last < 128 then break end
+        local start = string.len(note)
+        while start > 1 and string.byte(note, start) >= 128 and string.byte(note, start) < 192 do start = start - 1 end
+        local lead = string.byte(note, start)
+        local need = lead >= 240 and 4 or lead >= 224 and 3 or lead >= 192 and 2 or 1
+        if string.len(note) - start + 1 == need then break end
+        note = string.sub(note, 1, start - 1)
+    end
+    return note
+end
+
+function ns.QuestImpressionBytes(id, flags, note, context)
+    id = tonumber(id); flags = tonumber(flags)
+    if not id or id <= 0 or id >= 10000000 or id ~= math.floor(id) or not flags or flags < 0 or flags > 31 then return end
+    local locale = 0
+    for i, value in ipairs(ns.VOICE_LOCALES or {}) do if value == ns.ClientLocale() then locale = i end end
+    local bytes = {math.floor(id / 16777216) % 256, math.floor(id / 65536) % 256,
+        math.floor(id / 256) % 256, id % 256, locale, flags}
+    if not context or not context.id then return end
+    for i = 1, 16, 2 do bytes[#bytes + 1] = tonumber(context.id:sub(i, i + 1), 16) end
+    local at = tonumber(context.at) or 0
+    for _, shift in ipairs({16777216, 65536, 256, 1}) do bytes[#bytes + 1] = math.floor(at / shift) % 256 end
+    local actor = context.character and ns.CharacterPayload(context.character) or {}
+    if #actor > 255 then actor = {} end
+    bytes[#bytes + 1] = #actor
+    for _, byte in ipairs(actor) do bytes[#bytes + 1] = byte end
+    note = TrimImpressionNote(note)
+    for i = 1, string.len(note) do bytes[#bytes + 1] = string.byte(note, i) end
+    if #bytes > 253 and #actor > 0 then
+        return ns.QuestImpressionBytes(id, flags, note, {id = context.id, at = context.at})
+    end
+    if #bytes > 253 then return end
+    return bytes
+end
+
+local impressionFrame = CreateFrame("Frame", "CatQuest335QuestImpression", UIParent)
+impressionFrame:SetWidth(400); impressionFrame:SetHeight(360)
+impressionFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+impressionFrame:SetFrameStrata("FULLSCREEN_DIALOG"); impressionFrame:SetFrameLevel(60)
+impressionFrame:SetToplevel(true); impressionFrame:EnableMouse(true); impressionFrame:SetMovable(true)
+impressionFrame:RegisterForDrag("LeftButton"); impressionFrame:SetScript("OnDragStart", impressionFrame.StartMoving)
+impressionFrame:SetScript("OnDragStop", impressionFrame.StopMovingOrSizing)
+impressionFrame:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=true,tileSize=32,edgeSize=24,
+    insets={left=6,right=6,top=6,bottom=6}})
+impressionFrame:Hide()
+if UISpecialFrames then table.insert(UISpecialFrames, "CatQuest335QuestImpression") end
+impressionFrame.title = impressionFrame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+impressionFrame.title:SetPoint("TOPLEFT", 18, -18); impressionFrame.title:SetWidth(350); impressionFrame.title:SetJustifyH("LEFT")
+impressionFrame.quest = impressionFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+impressionFrame.quest:SetPoint("TOPLEFT", impressionFrame.title, "BOTTOMLEFT", 0, -5); impressionFrame.quest:SetWidth(350); impressionFrame.quest:SetHeight(32)
+impressionFrame.quest:SetJustifyH("LEFT"); impressionFrame.quest:SetWordWrap(true)
+impressionFrame.objective = impressionFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+impressionFrame.objective:SetPoint("TOPLEFT", impressionFrame.quest, "BOTTOMLEFT", 0, -4); impressionFrame.objective:SetWidth(350); impressionFrame.objective:SetHeight(34)
+impressionFrame.objective:SetJustifyH("LEFT"); impressionFrame.objective:SetWordWrap(true)
+impressionFrame.checks = {}
+local impressionAnchor = impressionFrame.objective
+local impressionOptions = {"RATE_IMPRESSION_EASY", "RATE_IMPRESSION_MECHANICS", "RATE_IMPRESSION_STORY", "RATE_IMPRESSION_REWARD", "RATE_IMPRESSION_MEMORABLE"}
+local function UpdateImpressionSend()
+    local any = false
+    for _, check in ipairs(impressionFrame.checks) do any = any or check:GetChecked() end
+    any = any or impressionFrame.note:GetText() ~= ""
+    if any then impressionFrame.send:Enable() else impressionFrame.send:Disable() end
+end
+for i, key in ipairs(impressionOptions) do
+    local check = CreateFrame("CheckButton", "CatQuest335QuestImpression" .. i, impressionFrame, "UICheckButtonTemplate")
+    check:SetWidth(24); check:SetHeight(24); check:SetPoint("TOPLEFT", impressionAnchor, "BOTTOMLEFT", 0, i == 1 and -4 or 1)
+    local label = _G["CatQuest335QuestImpression" .. i .. "Text"]
+    if label then label:SetText(L[key]) end
+    check:SetScript("OnClick", UpdateImpressionSend)
+    impressionFrame.checks[i] = check; impressionAnchor = check
+end
+impressionFrame.noteLabel = impressionFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+impressionFrame.noteLabel:SetPoint("TOPLEFT", impressionAnchor, "BOTTOMLEFT", 4, -5); impressionFrame.noteLabel:SetText(L.RATE_IMPRESSION_NOTE)
+impressionFrame.note = CreateFrame("EditBox", "CatQuest335QuestImpressionNote", impressionFrame, "InputBoxTemplate")
+impressionFrame.note:SetWidth(350); impressionFrame.note:SetHeight(20); impressionFrame.note:SetPoint("TOPLEFT", impressionFrame.noteLabel, "BOTTOMLEFT", 4, -2)
+impressionFrame.note:SetAutoFocus(false); impressionFrame.note:SetMaxBytes(IMPRESSION_NOTE_MAX_BYTES + 1)
+impressionFrame.note:SetScript("OnTextChanged", UpdateImpressionSend)
+impressionFrame.note:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+impressionFrame.send = CreateFrame("Button", nil, impressionFrame, "UIPanelButtonTemplate")
+impressionFrame.send:SetWidth(110); impressionFrame.send:SetHeight(22); impressionFrame.send:SetPoint("BOTTOMLEFT", 18, 14); impressionFrame.send:SetText(L.RATE_IMPRESSION_SEND)
+impressionFrame.send:Disable()
+impressionFrame.close = CreateFrame("Button", nil, impressionFrame, "UIPanelCloseButton")
+impressionFrame.close:SetPoint("TOPRIGHT", -8, -8); impressionFrame.close:SetScript("OnClick", function() impressionFrame:Hide() end)
+impressionFrame.send:SetScript("OnClick", function()
+    if not impressionFrame.item then return end
+    local flags = 0
+    for i, check in ipairs(impressionFrame.checks) do if check:GetChecked() then flags = flags + 2 ^ (i - 1) end end
+    local note = impressionFrame.note:GetText() or ""
+    local context = {id = ns.NewActionID(), at = time and time() or 0, character = ns.CharacterSnapshot()}
+    local payload = ns.QuestImpressionBytes(impressionFrame.item.id, flags, note, context)
+    if payload and ns.SendMessageBytes and ns.SendMessageBytes(8, payload) then ns.Print(L.RATE_IMPRESSION_SENT)
+    else ns.Print(L.RATE_IMPRESSION_NOT_SENT) end
+    impressionFrame:Hide()
+end)
+
+local function OpenImpressions(item)
+    if not item then return false end
+    impressionFrame.item = item
+    impressionFrame.title:SetText(L.RATE_IMPRESSIONS_TITLE)
+    impressionFrame.quest:SetText(item.title or string.format(L.QUEST_N, tostring(item.id)))
+    impressionFrame.objective:SetText(item.objective and string.format(L.RATE_OBJECTIVE, item.objective) or "")
+    for _, check in ipairs(impressionFrame.checks) do check:SetChecked(false) end
+    impressionFrame.note:SetText(""); UpdateImpressionSend(); impressionFrame:Show(); return true
+end
+
 local function Button(name,value,texture,anchor)
     local button=CreateFrame("Button",name,frame,"UIPanelButtonTemplate")
     button:SetWidth(142);button:SetHeight(32)
@@ -140,7 +254,7 @@ frame.up=Button("CatQuest335QuestLike",1,"VoteUp.tga",0)
 frame.down=Button("CatQuest335QuestDislike",-1,"VoteDown.tga",152)
 frame.report=CreateFrame("Button","CatQuest335QuestRatingReport",frame,"UIPanelButtonTemplate")
 frame.report:SetWidth(300);frame.report:SetHeight(22)
-frame.report:SetPoint("BOTTOMLEFT",18,32);frame.report:SetText(L.RATE_REPORT_VOICE)
+frame.report:SetPoint("BOTTOMLEFT",18,44);frame.report:SetText(L.RATE_REPORT_VOICE)
 frame.report:SetScript("OnClick",function()
     if not current or not ns.OpenFeedback then return end
     local item
@@ -150,6 +264,12 @@ frame.report:SetScript("OnClick",function()
         end
     end
     ns.OpenFeedback(item or {questID=current.id,kind="turnin",title=current.title})
+end)
+frame.impressions=CreateFrame("Button","CatQuest335QuestRatingImpressions",frame,"UIPanelButtonTemplate")
+frame.impressions:SetWidth(300);frame.impressions:SetHeight(22)
+frame.impressions:SetPoint("BOTTOMLEFT",18,14);frame.impressions:SetText(L.RATE_IMPRESSIONS)
+frame.impressions:SetScript("OnClick",function()
+    if current then OpenImpressions({id=current.id,title=current.title,objective=current.objective}) end
 end)
 frame.close=CreateFrame("Button",nil,frame,"UIPanelCloseButton")
 frame.close:SetPoint("TOPRIGHT",-4,-4);frame.close:SetScript("OnClick",Dismiss)
@@ -286,5 +406,13 @@ ns.RefreshTexts=function()
     if oldRefresh then oldRefresh() end
     frame.up.label:SetText(L.RATE_LIKE);frame.down.label:SetText(L.RATE_DISLIKE)
     frame.report:SetText(L.RATE_REPORT_VOICE)
+    frame.impressions:SetText(L.RATE_IMPRESSIONS)
+    impressionFrame.title:SetText(L.RATE_IMPRESSIONS_TITLE)
+    impressionFrame.noteLabel:SetText(L.RATE_IMPRESSION_NOTE)
+    impressionFrame.send:SetText(L.RATE_IMPRESSION_SEND)
+    for i,key in ipairs(impressionOptions) do
+        local label=_G["CatQuest335QuestImpression"..i.."Text"]
+        if label then label:SetText(L[key]) end
+    end
     if current and frame:IsShown() then Display(current) end
 end
